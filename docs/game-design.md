@@ -27,7 +27,34 @@ What we leave out: loot boxes, and anything that can only be bought.
 4. **Deliver orders** for coins and experience.
 5. **Spend coins** on upgrades. **Level up** to unlock new item families.
 
-Clear every fog tile to finish the island and move to a harder one.
+Clear every fog tile to finish the island and sail to the next one.
+
+## Islands
+
+Six places repeat in new light: Meadow Rest, Long Shore, Bramblewick, Twin Hollows, The Crossroads
+and High Summit. Each has its own fog layout, look and **native family**, so arriving somewhere new
+always means new things to find. The first playtest showed why: the tester was hooked for eight
+minutes and bored by fifteen, because nothing new was left to discover.
+
+| Place | Native family |
+|---|---|
+| Long Shore | Seashells |
+| Bramblewick | Harvest |
+| Twin Hollows | Pottery |
+| The Crossroads | Waymarks |
+| High Summit | Crystals |
+| Meadow Rest, second visit | Honey |
+
+- **Fog** is thickest far from the start and hides better items there, plus one chest in the deepest
+  spot. It visibly thins as it soaks up light.
+- **Brambles** block tiles from the second island on. Merging beside them clears them.
+- **Dawn.** With eight foggy tiles left, light counts triple, so an island ends on a high instead of a
+  slow tidy-up. The second playtest called the old ending flat.
+- **Stars.** One for finishing, one for few Wellspring draws, one for a Flow streak of 6. Every star
+  adds 1% light for good.
+- **The satchel** carries a few items to the next island. Everything else stays behind.
+- **The sanctuary.** Mosslings left on a finished island improve what the basket brings later. They
+  improve quality only: in simulation, more items from the basket made the Wellspring pointless.
 
 ## Flow: the bonus timer
 
@@ -50,16 +77,18 @@ slightly lower. Players can switch at any time.
 - **Creatures.** Eggs merge into creatures, which bring items while you play and while you're away
   (up to a limit). Higher tiers work faster.
 - **Light orbs.** Tap one to spend it. Value grows faster than merge cost, so holding out pays.
+- **Ripe blooms.** Daisies and better ripen every minute and can be picked for an orb.
+- **Chests** come from hard orders, goals and deep fog. Merge them for better contents, or open them.
 - **Lucky merges.** A small chance of a free extra item.
-- **Selling.** Any loose item can be sold, so a full board is never a dead end.
+- **Selling.** Any loose item can be sold, so a full board is never a dead end. Tier 3 and up asks first.
 
 ## Two currencies
 
 | | Coins | Diamonds |
 |---|---|---|
-| Earned from | Orders, discoveries, selling, daily visits | Levels, tier 4+ discoveries, islands, daily visits |
+| Earned from | Orders, chests, goals, festival, discoveries, selling | Levels, tier 4+ discoveries, islands, first goals of the day, festival, daily visits |
 | Spent on | Upgrades, seeds | Extra hints, Wellspring refills |
-| Pace | Thousands an hour | About 37 over the first island |
+| Pace | About 10,000 an hour | About 35 to 45 an hour |
 
 Diamonds only buy convenience, so they could be sold later without locking anyone out. Nothing is
 for sale today.
@@ -67,9 +96,12 @@ for sale today.
 **Before selling diamonds:** saves live in the player's browser and can be edited. Paid balances
 need a server that owns the ledger, plus accounts, receipts and refunds.
 
-- **Hints** reveal the biggest merge one drag away. One is free every two minutes, then a diamond.
-  A hint with nothing to show costs nothing.
+- **Hints** reveal the biggest merge one drag away. One is free every two minutes, then 2
+  diamonds. A hint with nothing to show is free, and so is seeing the same merge again.
 - **Seeds** cost coins and make most of the next 10 Wellspring taps bring one chosen family.
+- **Goals** come in threes. The first set each day pays diamonds. Later sets pay coins and a chest, so
+  there is always a next thing to do.
+- **The weekly festival** turns merges into points towards eight gifts. It starts fresh on Mondays.
 - **Daily visits** pay more each day for a week. The seventh day pays 5 diamonds.
 - **The recipe book** shows every item as a silhouette until it is found.
 
@@ -78,22 +110,29 @@ need a server that owns the ledger, plus accounts, receipts and refunds.
 | Timescale | Hook |
 |---|---|
 | Seconds | Flow, cascades, lucky merges |
-| Minutes | Orders, fog tiles, Surges |
-| Session | Level-ups, discoveries, upgrades |
-| Days | Creatures' offline finds, finishing islands, the collection book |
+| Minutes | Orders, fog tiles, Surges, brambles, ripe blooms |
+| Session | Goals, a finished island, a new native family, upgrades |
+| Days | Offline finds, daily goals, the festival, stars, the recipe book |
 
 ## Later, once the core is fun
 
-Weekend islands with their own goals, daily order sets, decorating finished islands, a satchel for
-storing items, fog nests that fight back.
+**Known limit:** new discoveries run out after island 7, roughly two and a half to three hours in.
+Islands 8 to 16 play fine in simulation but bring at most two new recipes each. The next
+content to build is second-visit families for the other five places.
+
+Weekend islands with their own goals, decorating finished islands, fog nests that fight back, and a
+server for accounts and paid balances.
 
 ## Balance targets
 
-These are our own starting guesses, to be corrected by playtests. `pnpm balance` checks them with
-three simulated players: casual (slow, merges 3s), planner (waits for 5s) and speedy (fast merges).
+These are our own starting guesses, corrected by playtests. `pnpm balance` checks them over the first
+eight islands with simulated players: casual (slow, merges 3s), planner (waits for 5s), both again in
+calm mode, and speedy (one action a second without a break).
 
 - First merge in under 10 seconds for players who want it, and level 2 in under 3 minutes.
-- First island done in 1 to 4 hours of active play.
-- The fastest style finishes no more than twice as quickly as the slowest.
+- First island done in 3 to 20 minutes, and none of the first eight over an hour.
+- At least five new recipes on each of the first seven islands.
+- Something good at least every 20 seconds, and every 90 seconds at worst.
 - Calm mode takes no more than 25% longer than timed mode for the same player.
 - The board is full for less than 10% of actions.
+- There is something to do in 85% of actions, except at top speed.

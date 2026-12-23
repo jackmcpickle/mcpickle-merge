@@ -2,7 +2,7 @@ namespace driftlight
 
 fn blank() -> Game {
     let g = Game.start(7u32)
-    for i in 0..CELLS { g.items[i] = 0u32; g.fog[i] = 0u32 }
+    for i in 0..CELLS { g.items[i] = 0u32; g.fog[i] = 0u32; g.thorns[i] = 0u32 }
     g.fog[80] = 500u32
     g
 }
@@ -101,7 +101,7 @@ test "random play keeps the rules and saves round trip" (seed: u64) {
         r = next_rng(r)
         let a = (r >> 8) % 82
         let b = (r >> 24) % 82
-        match (r >> 40) % 16 {
+        match (r >> 40) % 22 {
             0 => { let _ = g.tap_well() }
             1 => { let _ = g.tap_basket() }
             2 => { let _ = g.use_orb(a) }
@@ -114,24 +114,28 @@ test "random play keeps the rules and saves round trip" (seed: u64) {
             9 => { let _ = g.hint() }
             10 => { let _ = g.refill() }
             11 => { let _ = g.claim_day((step / 20 + 1).to_u32()) }
+            12 => { let _ = g.harvest(a) }
+            13 => { let _ = g.open_chest(a) }
+            14 => { let _ = g.store(a) }
+            15 => { let _ = g.unpack(a % 8, b) }
             _ => { let _ = g.shift(a, b) }
         }
         g.event_len = 0
-        for i in 0..CELLS { assert g.items[i] == 0u32 || valid_item(g.items[i]) }
+        for i in 0..CELLS { assert g.items[i] == 0u32 || (valid_item(g.items[i]) && g.thorns[i] == 0u32) }
         assert g.basket <= BASKET_CAP
         if step % 100 == 0 {
-            let words = [0u32; 208]
-            let again = [0u32; 208]
+            let words = [0u32; 410]
+            let again = [0u32; 410]
             assert g.write(mut words)
             let .Some(h) = Game.read(words) else { assert false; return }
             assert h.write(mut again)
-            for i in 0..208 { assert words[i] == again[i] }
+            for i in 0..410 { assert words[i] == again[i] }
         }
     }
 }
 
 test "damaged saves are refused" {
-    let words = [0u32; 208]
+    let words = [0u32; 410]
     assert Game.start(1u32).write(mut words)
     words[40] = 9u32
     assert Game.read(words) is .None
@@ -154,11 +158,13 @@ test "a hint shows a real merge and only charges for one" {
     assert g.hint_left == 0u32
     g.items[0] = 17u32; g.items[1] = 17u32; g.items[60] = 17u32
     assert g.hint() == 1u32
+    for i in 70..73 { g.items[i] = 18u32 }
     assert g.events[0] == EV_HINT
     let from = g.events[1].to_u64()
     let to = g.events[2].to_u64()
+    // Another pair costs diamonds.
     assert g.hint() == 0u32
-    g.diamonds = 1u32
+    g.diamonds = HINT_DIAMONDS
     assert g.hint() == 1u32
     assert g.diamonds == 0u32
     assert g.shift(from, to) == 2u32
@@ -167,7 +173,7 @@ test "a hint shows a real merge and only charges for one" {
 test "seeds steer the wellspring then run out" {
     let g = blank()
     g.level = 5u32
-    g.coins = seed_cost(5u32)
+    g.coins = SEED_COINS
     assert g.sow(5) == 1u32
     assert g.coins == 0u32
     for _ in 0..SEED_DRAWS.to_u64() { assert g.tap_well() == 1u32 }
@@ -197,4 +203,143 @@ test "daily rewards pay once a day and reset after a gap" {
 test "opening orders differ" (seed: u64) {
     let g = Game.start(seed.to_u32() + 500u32)
     assert g.orders[0] != g.orders[1] && g.orders[1] != g.orders[2] && g.orders[0] != g.orders[2]
+}
+
+test "every layout has room to start and fog to clear" {
+    for layout in 0u32..LAYOUTS {
+        let clear: u32 = 0
+        for i in 0..CELLS { if depth_of(i, layout) == 0u32 { clear += 1u32 } }
+        assert clear >= 17u32 && clear <= 30u32
+    }
+}
+
+test "brambles block a tile until merges wear them down" {
+    let g = blank()
+    g.items[0] = 17u32; g.items[1] = 17u32; g.items[30] = 17u32
+    g.thorns[3] = 1u32
+    assert g.shift(30, 3) == 0u32
+    assert g.shift(30, 2) == 2u32
+    assert g.thorns[3] == 0u32
+}
+
+test "ripe blooms give an orb and ripen again" {
+    let g = blank()
+    g.items[10] = item_of(FLOWER, 4u32)
+    assert g.harvest(10) == 0u32
+    g.tick(RIPE_MS)
+    assert g.shift(10, 12) == 1u32
+    assert g.harvest(12) == 1u32
+    assert count(g, item_of(ORB, 2u32)) == 1u32
+    assert g.harvest(12) == 0u32
+}
+
+test "a chest opens into items of one family" {
+    let g = blank()
+    g.items[40] = item_of(CHEST, 2u32)
+    assert g.open_chest(40) == 1u32
+    let n: u32 = 0
+    let item = g.items[40]
+    for i in 0..CELLS { if g.items[i] == item { n += 1u32 } }
+    assert n == 4u32 && tier_of(item) == 3u32
+    assert g.coins > 0u32
+}
+
+test "the satchel keeps items between islands" {
+    let g = blank()
+    g.items[40] = item_of(CREATURE, 5u32)
+    g.items[41] = item_of(CREATURE, 3u32)
+    assert g.store(40) == 1u32
+    g.fog[80] = 0u32
+    assert g.next_island() == 1u32
+    assert g.sanctuary == 9u32
+    assert g.satchel[0] == item_of(CREATURE, 5u32)
+    assert g.unpack(0, CELLS) == 1u32
+    assert g.unpack(0, CELLS) == 0u32
+}
+
+test "daily goals differ and pay once" {
+    let g = blank()
+    assert g.claim_day(50u32) == 1u32
+    assert g.goals[0].kind != g.goals[1].kind && g.goals[1].kind != g.goals[2].kind
+    g.goals[0] = Goal { kind: GOAL_MERGE, need: 1u32, have: 0u32 }
+    let before = g.diamonds
+    goal(mut g, GOAL_MERGE, 1u32)
+    goal(mut g, GOAL_MERGE, 1u32)
+    assert g.diamonds == before + GOAL_DIAMONDS
+}
+
+test "festival gifts pay in order and reset weekly" {
+    let g = blank()
+    assert g.claim_day(50u32) == 1u32
+    festival(mut g, festival_need(1u32))
+    assert g.gifts_claimed == 2u32
+    assert g.claim_day(58u32) == 1u32
+    assert g.points == 0u32 && g.gifts_claimed == 0u32
+}
+
+test "a version 1 save still loads" {
+    let words = [0u32; 410]
+    assert Game.start(1u32).write(mut words)
+    words[0] = 1u32
+    for i in 208..410 { words[i] = 0u32 }
+    assert Game.read(words) is .Some(_)
+}
+
+test "a hint with only one merge left repeats for free" {
+    let g = blank()
+    g.items[0] = 17u32; g.items[1] = 17u32; g.items[60] = 17u32
+    assert g.hint() == 1u32
+    assert g.hint() == 1u32
+    // Still the same merge once a tile in it can't be dragged.
+    g.fog[0] = 5u32
+    assert g.hint() == 1u32
+    assert g.diamonds == 0u32
+}
+
+test "finishing a set of goals brings another" {
+    let g = blank()
+    assert g.claim_day(50u32) == 1u32
+    for i in 0..3 { g.goals[i] = Goal { kind: GOAL_MERGE, need: 1u32, have: 0u32 } }
+    let before = g.diamonds
+    goal(mut g, GOAL_MERGE, 1u32)
+    assert g.goal_sets == 1u32
+    assert g.diamonds == before + 3u32 * GOAL_DIAMONDS
+    assert g.goals[0].have == 0u32
+}
+
+test "native items stay off the first island and differ on the next six" {
+    for i in 2u32..7u32 { assert native_of(i) != native_of(i + 1u32) }
+    assert native_of(1u32) == 0u32
+    for i in 2u32..20u32 { assert native_of(i) > CHEST && native_of(i) <= LAST_FAMILY }
+}
+
+test "an item taken from the satchel lands where it is dropped" {
+    let g = blank()
+    g.items[0] = 17u32; g.items[1] = 17u32
+    g.satchel[0] = 17u32
+    assert g.unpack(0, 2) == 1u32
+    assert g.items[2] == 18u32
+}
+
+test "an orb clears exactly what its preview says, at dawn too" {
+    let g = blank()
+    for i in 0..30 { g.fog[i] = 20u32 }
+    g.items[40] = item_of(ORB, 4u32)
+    let early = g.orb_reach(40)
+    assert early == 10u32
+    let before = fog_tiles(g)
+    assert g.use_orb(40) == 1u32
+    assert before - fog_tiles(g) == early - 1u32
+    for i in 4..81 { g.fog[i] = 0u32 }
+    assert is_dawn(g)
+    g.items[40] = item_of(ORB, 2u32)
+    // 12 light alone would not clear a tile of 20.
+    assert g.orb_reach(40) == 2u32
+}
+
+test "a new place asks for its own family" {
+    let g = blank()
+    g.fog[80] = 0u32
+    assert g.next_island() == 1u32
+    assert family_of(g.orders[1]) == native_of(2u32)
 }

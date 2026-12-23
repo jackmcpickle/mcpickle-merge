@@ -6,7 +6,8 @@
   --gold: #ffc23d;
   --sky: #9fd0d3;
   --berry: #c94f6d;
-  font-family: ui-rounded, 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Quicksand, system-ui, sans-serif;
+  font-family:
+    'Baloo 2 Variable', ui-rounded, 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Quicksand, system-ui, sans-serif;
   color: var(--ink);
 }
 * {
@@ -151,24 +152,24 @@ small {
   font-size: 12px;
 }
 .skip {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  width: 24px;
-  height: 24px;
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  margin-top: 8px;
   padding: 0;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--paper);
-  font-size: 13px;
+  border-radius: 10px;
+  background: #fff8eacc;
+  font-size: 12px;
 }
 
 #flow {
   position: fixed;
   top: calc(max(10px, env(safe-area-inset-top)) + 58px);
   right: 10px;
-  width: 118px;
-  padding: 7px 12px 10px;
+  width: 122px;
+  font-size: 14px;
+  white-space: nowrap;
+  padding: 7px 10px 10px;
   border-radius: 14px;
   background: var(--ink);
   color: var(--paper);
@@ -182,20 +183,89 @@ small {
 }
 #fog-left {
   position: fixed;
-  bottom: calc(86px + env(safe-area-inset-bottom));
+  bottom: calc(94px + env(safe-area-inset-bottom));
+  right: max(8px, calc(50% - 320px));
+  max-width: 46%;
+  min-height: 44px;
+  padding: 4px 13px;
+  border-radius: 14px;
+  background: #fff8eae0;
+  font-size: 13px;
+  text-align: right;
+}
+#satchel {
+  position: fixed;
+  bottom: calc(94px + env(safe-area-inset-bottom));
+  left: max(8px, calc(50% - 320px));
+  display: flex;
+  gap: 4px;
+}
+#satchel button {
+  width: 44px;
+  height: 44px;
+  padding: 2px;
+  border: 2px dashed #26313a66;
+  border-radius: 12px;
+  background: #fff8ea99;
+  touch-action: none;
+}
+#satchel button.full {
+  border: 2px solid var(--moss);
+  background: var(--paper);
+}
+#satchel.over button {
+  border-color: var(--ink);
+  background: var(--gold);
+}
+#satchel img {
+  width: 100%;
+  height: 100%;
+}
+#coach {
+  position: fixed;
+  top: calc(max(10px, env(safe-area-inset-top)) + 178px);
   left: 50%;
   transform: translateX(-50%);
-  padding: 3px 12px;
-  border-radius: 12px;
-  background: #fff8eacc;
-  font-size: 13px;
-  white-space: nowrap;
-  pointer-events: none;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 9px 9px 16px;
+  border-radius: 16px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 15px;
+}
+#coach button {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: #ffffff26;
+}
+.meter {
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 4px;
+  background: #26313a26;
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--moss);
+}
+.star {
+  font-size: 28px;
+  color: #26313a33;
+}
+.star.won {
+  color: #e39a1b;
 }
 
 #toasts {
   position: fixed;
-  top: 168px;
+  top: calc(max(10px, env(safe-area-inset-top)) + 178px);
   left: 0;
   right: 0;
   display: grid;
@@ -216,6 +286,61 @@ small {
   color: var(--ink);
   font-size: 18px;
   font-weight: 700;
+}
+.star {
+  display: inline-block;
+  animation: pop 0.45s cubic-bezier(0.3, 1.6, 0.6, 1) backwards;
+}
+@keyframes pop {
+  from {
+    transform: scale(0) rotate(-40deg);
+  }
+}
+#floats {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.float {
+  position: absolute;
+  font-weight: 700;
+  color: #fff6d0;
+  text-shadow:
+    0 1px 0 #5a3b0c,
+    0 0 5px #5a3b0c,
+    0 0 2px #5a3b0c;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  animation: float 1s ease-out both;
+}
+@keyframes float {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 0);
+  }
+  20% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -52px);
+  }
+}
+.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 72px;
+  height: 72px;
+  pointer-events: none;
+}
+.ghost img {
+  width: 100%;
+  height: 100%;
 }
 @keyframes rise {
   from {
@@ -265,7 +390,7 @@ small {
   border-radius: 16px;
   background: var(--paper);
   box-shadow: 0 3px 0 var(--edge);
-  font-size: clamp(11.5px, 3.1vw, 15px);
+  font-size: clamp(11px, 2.9vw, 15px);
   font-weight: 600;
 }
 #actions button:active:not(:disabled) {
@@ -368,6 +493,15 @@ dialog p {
 }
 
 @media (min-width: 900px) {
+  #coach {
+    top: 12px;
+  }
+  #toasts {
+    top: 142px;
+    left: auto;
+    right: 10px;
+    justify-items: end;
+  }
   #orders {
     flex-direction: column;
   }
@@ -380,7 +514,83 @@ dialog p {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .toast {
+  .toast,
+  .star,
+  .float {
     animation: none;
   }
+}
+
+#dialog .danger {
+  background: var(--berry);
+}
+#dialog .quiet {
+  background: #26313a1a;
+  color: var(--ink);
+}
+.choices {
+  display: flex;
+  gap: 8px;
+}
+.choices .buy:first-child {
+  flex: 1;
+  font-size: 18px;
+  font-weight: 700;
+}
+.packed img {
+  width: 56px;
+  height: 56px;
+}
+/* Narrow screens have a free strip of beach under the board. One message fits there. */
+@media (max-width: 899px) {
+  #toasts {
+    top: auto;
+    bottom: calc(146px + env(safe-area-inset-bottom));
+  }
+  .toast:not(:last-child) {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .pill {
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 14px;
+  }
+  .level .bar {
+    min-width: 20px;
+  }
+  #top {
+    gap: 5px;
+  }
+}
+
+/* Flow warms the edges of the screen as the streak grows. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--heat, 0);
+  box-shadow: inset 0 0 60px 10px #ffb02e99;
+  transition: opacity 0.4s;
+}
+#actions svg {
+  width: 25px;
+  height: 25px;
+  fill: none;
+  stroke: var(--moss);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#actions .main svg {
+  width: 30px;
+  height: 30px;
+  stroke: #fff;
+}
+#actions button {
+  gap: 0;
+  min-height: 74px;
+  line-height: 1.15;
 }

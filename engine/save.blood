@@ -2,9 +2,10 @@
 /// `src/engine.ts` mirrors these offsets.
 namespace driftlight
 
-pub const SAVE_VERSION: u32 = 1
-pub const SAVE_WORDS: u64 = 208
+pub const SAVE_VERSION: u32 = 2
+pub const SAVE_WORDS: u64 = 410
 
+/// Version 1 stopped at word 207. Later words are only ever added, so old saves still load.
 /// 0 version, 1..=16 scalars, 17..=19 orders, 20..=22 upgrades, 23..=28 found,
 /// 30..=34 derived values for the UI (ignored on load), 38 items, 119 fog,
 /// 200..=205 economy, 206 seed price (ignored on load).
@@ -38,8 +39,36 @@ pub fn Game.write(g: Game, mut out: [u32]) -> bool {
     out[203] = g.hint_left
     out[204] = g.last_day
     out[205] = g.day_streak
-    out[206] = seed_cost(g.level)
+    out[206] = SEED_COINS
     
+    out[208] = g.gifts
+    out[209] = g.sanctuary
+    out[210] = g.stars
+    out[211] = g.taps
+    out[212] = g.island_streak
+    out[213] = g.week
+    out[214] = g.points
+    out[215] = g.gifts_claimed
+    out[216] = g.upgrades[3]
+    out[217] = g.last_stars
+    out[218] = star_taps(g.island)
+    out[219] = festival_need(least(g.gifts_claimed, FESTIVAL_GIFTS - 1u32))
+    out[235] = g.goal_sets
+    out[236] = native_of(g.island)
+    for i in 0..6 { out[402 + i] = g.found[6 + i] }
+    out[237] = if is_dawn(g) { 1u32 } else { 0u32 }
+    out[238] = satchel_slots(g)
+    out[239] = layout_of(g.island)
+    for i in 0..6 { out[220 + i] = g.satchel[i] }
+    for i in 0..3 {
+        out[226 + i * 3] = g.goals[i].kind
+        out[227 + i * 3] = g.goals[i].need
+        out[228 + i * 3] = g.goals[i].have
+    }
+    for i in 0..CELLS {
+        out[240 + i] = g.thorns[i]
+        out[321 + i] = g.ripe[i]
+    }
     out[30] = xp_need(g.level)
     out[31] = well_cap(g)
     out[32] = regen_ms(g)
@@ -54,7 +83,7 @@ pub fn Game.write(g: Game, mut out: [u32]) -> bool {
 
 /// Refuses anything the rules could not have produced, so a damaged save can't trap later.
 pub fn Game.read(from: [u32]) -> Option<Game> {
-    if from.len() < SAVE_WORDS || from[0] != SAVE_VERSION { return .None }
+    if from.len() < SAVE_WORDS || from[0] < 1u32 || from[0] > SAVE_VERSION { return .None }
     let g = Game.start(1u32)
     g.event_len = 0
     g.rng = from[1].to_u64() | (from[2].to_u64() << 32)
@@ -77,6 +106,38 @@ pub fn Game.read(from: [u32]) -> Option<Game> {
     g.hint_left = from[203]
     g.last_day = from[204]
     g.day_streak = from[205]
+    // A version 1 save has none of the rest, and its island had no brambles.
+    for i in 0..CELLS { g.thorns[i] = 0u32 }
+    if from[0] >= 2u32 {
+        g.gifts = from[208]
+        g.sanctuary = from[209]
+        g.stars = from[210]
+        g.taps = from[211]
+        g.island_streak = from[212]
+        g.week = from[213]
+        g.points = from[214]
+        g.gifts_claimed = from[215]
+        g.upgrades[3] = from[216]
+        g.last_stars = from[217]
+        g.goal_sets = least(from[235], 9999u32)
+        for i in 0..6 { g.found[6 + i] = from[402 + i] }
+        for i in 0..6 {
+            g.satchel[i] = from[220 + i]
+            if g.satchel[i] != 0u32 && !valid_item(g.satchel[i]) { return .None }
+        }
+        for i in 0..3 {
+            g.goals[i] = Goal { kind: from[226 + i * 3], need: from[227 + i * 3], have: from[228 + i * 3] }
+            if g.goals[i].kind > 6u32 || g.goals[i].need > 9999u32 || g.goals[i].have > g.goals[i].need { return .None }
+        }
+        for i in 0..CELLS {
+            g.thorns[i] = from[240 + i]
+            g.ripe[i] = from[321 + i]
+            if g.thorns[i] > 9u32 || g.ripe[i] > RIPE_MS { return .None }
+            if g.thorns[i] > 0u32 && from[38 + i] != 0u32 { return .None }
+        }
+        if g.gifts > 99u32 || g.stars > 3u32 * ISLANDS || g.gifts_claimed > FESTIVAL_GIFTS { return .None }
+        if g.upgrades[3] > 4u32 || g.sanctuary > 2000000000u32 || g.points > 2000000000u32 { return .None }
+    }
     if g.diamonds > 2000000000u32 || g.day_streak > 9999u32 || g.seed_left > SEED_DRAWS { return .None }
     if g.seed_family > FAMILIES || (g.seed_left > 0u32 && g.seed_family == 0u32) { return .None }
     if g.rng == 0 || g.island < 1u32 || g.island > 50u32 { return .None }

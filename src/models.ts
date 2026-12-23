@@ -1,92 +1,8 @@
 /** Every 3D model, built from primitives and merged into one vertex-coloured mesh per item. */
-import {
-  BoxGeometry,
-  BufferAttribute,
-  type BufferGeometry,
-  Color,
-  ConeGeometry,
-  CylinderGeometry,
-  DodecahedronGeometry,
-  Euler,
-  IcosahedronGeometry,
-  Matrix4,
-  MeshStandardMaterial,
-  Quaternion,
-  SphereGeometry,
-  TorusGeometry,
-  Vector3,
-} from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { type BufferGeometry, ConeGeometry, CylinderGeometry, MeshStandardMaterial, SphereGeometry } from 'three'
 import { FAMILY, familyOf, tierOf } from './engine.ts'
-
-type V3 = readonly [number, number, number]
-interface Look {
-  at?: V3
-  size?: V3 | number
-  turn?: V3
-}
-
-/** Collects parts. Models stand on y = 0 and fit in a 1 x 1 tile. */
-class Kit {
-  private parts: BufferGeometry[] = []
-  add(shape: BufferGeometry, color: number, { at = [0, 0, 0], size = 1, turn = [0, 0, 0] }: Look = {}) {
-    const g = shape.index ? shape.toNonIndexed() : shape
-    const s = typeof size === 'number' ? new Vector3(size, size, size) : new Vector3(...size)
-    g.applyMatrix4(new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(...turn)), s))
-    g.deleteAttribute('uv')
-    const c = new Color(color)
-    const n = g.getAttribute('position').count
-    const colors = new Float32Array(n * 3)
-    for (let i = 0; i < n; i++) c.toArray(colors, i * 3)
-    g.setAttribute('color', new BufferAttribute(colors, 3))
-    this.parts.push(g)
-    return this
-  }
-  ball(color: number, look: Look) {
-    return this.add(new IcosahedronGeometry(1, 2), color, look)
-  }
-  rock(color: number, look: Look) {
-    return this.add(new DodecahedronGeometry(1), color, look)
-  }
-  stem(color: number, h: number, r: number, look: Look = {}) {
-    const [x, y, z] = look.at ?? [0, 0, 0]
-    return this.add(new CylinderGeometry(r * 0.8, r, h, 7), color, { ...look, at: [x, y + h / 2, z] })
-  }
-  cone(color: number, h: number, r: number, look: Look = {}) {
-    return this.add(new ConeGeometry(r, h, 7), color, look)
-  }
-  ring(color: number, r: number, tube: number, look: Look = {}) {
-    return this.add(new TorusGeometry(r, tube, 6, 20), color, look)
-  }
-  box(color: number, size: V3, look: Look = {}) {
-    return this.add(new BoxGeometry(...size), color, look)
-  }
-  build(): BufferGeometry {
-    const g = mergeGeometries(this.parts)
-    g.computeVertexNormals()
-    return g
-  }
-}
-
-const LEAF = 0x5fa052,
-  DARK_LEAF = 0x3c7a4a,
-  BARK = 0x8a5a3c,
-  CREAM = 0xfff1d6,
-  GOLD = 0xffc23d,
-  INK = 0x26313a
-const around = (n: number, r: number, f: (x: number, z: number, a: number, i: number) => void) => {
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2
-    f(Math.cos(a) * r, Math.sin(a) * r, a, i)
-  }
-}
-
-function daisy(k: Kit, x: number, z: number, h: number, petal: number, s = 1) {
-  k.stem(LEAF, h, 0.03 * s, { at: [x, 0, z] })
-  k.ball(LEAF, { at: [x + 0.08 * s, h * 0.4, z], size: [0.1 * s, 0.025, 0.05 * s] })
-  around(7, 0.13 * s, (px, pz) => k.ball(petal, { at: [x + px, h, z + pz], size: [0.075 * s, 0.035 * s, 0.075 * s] }))
-  k.ball(GOLD, { at: [x, h + 0.02, z], size: [0.08 * s, 0.05 * s, 0.08 * s] })
-}
+import { BARK, CREAM, DARK_LEAF, GOLD, INK, Kit, LEAF, type V3, around, daisy } from './kit.ts'
+import { NATIVES } from './natives.ts'
 
 function bloom(t: number, k: Kit) {
   const PINK = 0xf2789f,
@@ -137,8 +53,40 @@ function bloom(t: number, k: Kit) {
 }
 
 function orb(t: number, k: Kit) {
-  const core = [0xffe9a3, 0xffdf7d, 0xffd35c, 0xffc23d, 0xffb02e, 0xffa53a, 0xf4f0ff, 0xfff7d1][t - 1]!
+  const core = [0xffd75e, 0xffc63a, 0xffb21f, 0xffa31a, 0xff9612, 0xff8420, 0xd9d6ff, 0xffd84a][t - 1]!
   const r = 0.09 + t * 0.026
+  if (t === 1) {
+    // Spark: a star with a point each way, so it reads from any side
+    around(4, 0.1, (x, z, a) => k.cone(core, 0.2, 0.06, { at: [x, 0.24, z], turn: [0, -a, -Math.PI / 2] }))
+    return k
+      .cone(core, 0.22, 0.06, { at: [0, 0.35, 0] })
+      .cone(core, 0.22, 0.06, { at: [0, 0.13, 0], turn: [Math.PI, 0, 0] })
+      .ball(0xfff3b8, { at: [0, 0.24, 0], size: 0.085 })
+  }
+  if (t === 2)
+    // Candle
+    return k
+      .stem(0xc98a3a, 0.05, 0.2)
+      .stem(CREAM, 0.26, 0.12, { at: [0, 0.05, 0] })
+      .ball(CREAM, { at: [0.08, 0.26, 0.05], size: [0.04, 0.08, 0.04] })
+      .stem(INK, 0.06, 0.012, { at: [0, 0.3, 0] })
+      .ball(core, { at: [0, 0.42, 0], size: [0.055, 0.075, 0.055] })
+      .cone(core, 0.13, 0.045, { at: [0, 0.52, 0] })
+  if (t === 3) {
+    // Firefly jar
+    k.turned(0xffe08a, [
+      [0, 0],
+      [0.2, 0],
+      [0.23, 0.06],
+      [0.23, 0.32],
+      [0.15, 0.42],
+      [0.15, 0.47],
+    ])
+      .stem(0x9fb4bd, 0.07, 0.17, { at: [0, 0.46, 0] })
+      .ring(CREAM, 0.16, 0.018, { at: [0, 0.44, 0], turn: [Math.PI / 2, 0, 0] })
+    around(6, 0.215, (x, z, _, i) => k.ball(0xfff8dc, { at: [x, 0.1 + ((i * 2) % 5) * 0.055, z], size: 0.042 }))
+    return k
+  }
   if (t === 4) {
     // Lantern
     k.stem(0x55656f, 0.08, 0.2)
@@ -155,10 +103,7 @@ function orb(t: number, k: Kit) {
   }
   const y = 0.2 + r
   k.ball(core, { at: [0, y, 0], size: r })
-  if (t >= 2)
-    around(t === 2 ? 3 : 5, r + 0.1, (x, z, a) =>
-      k.ball(0xfff6d6, { at: [x, y + Math.sin(a * 2) * 0.06, z], size: 0.028 + t * 0.003 }),
-    )
+  around(5, r + 0.1, (x, z, a) => k.ball(0xfff6d6, { at: [x, y + Math.sin(a * 2) * 0.06, z], size: 0.028 + t * 0.003 }))
   if (t === 6) k.ring(GOLD, 0.36, 0.025, { at: [0, y, 0], turn: [1.2, 0, 0] })
   if (t === 7)
     k.ball(0xd9d3ee, { at: [0.12, y + 0.1, 0.2], size: 0.07 })
@@ -200,6 +145,11 @@ function creature(t: number, k: Kit) {
         { at: v(x * 0.33, 0.28, -0.12), size: v(0.14, 0.08, 0.03), turn: [0, x * 0.4, -x * 0.2] },
       )
   }
+  // A hatchling still sits in its shell.
+  if (t === 3) {
+    k.ball(CREAM, { at: v(0, 0.17, 0), size: v(0.34, 0.2, 0.33) })
+    around(9, 0.29, (x, z) => k.cone(CREAM, 0.15 * s, 0.09 * s, { at: v(x, 0.32, z) }))
+  }
   k.ball(SKIN, { at: v(0.08, 0.1, -0.27), size: v(0.08, 0.07, 0.17) })
   if (t >= 4)
     k.ball(LEAF, { at: v(0, 0.83, 0), size: v(0.11, 0.05, 0.1) }).ball(LEAF, {
@@ -234,7 +184,10 @@ function stone(t: number, k: Kit) {
         size: [0.29 - i * 0.055, 0.105, 0.25 - i * 0.045],
         turn: [0, i, 0],
       })
-    if (t === 4) k.ball(MOSS, { at: [0.14, 0.17, 0.12], size: [0.1, 0.04, 0.08] })
+    if (t === 4)
+      k.ball(MOSS, { at: [0.1, 0.2, 0.1], size: [0.2, 0.05, 0.16] })
+        .stem(BARK, 0.24, 0.02, { at: [0, 0.68, 0] })
+        .box(0xd9553f, [0.2, 0.12, 0.02], { at: [0.1, 0.86, 0] })
     return k
   }
   if (t === 5)
@@ -310,12 +263,39 @@ function shroom(t: number, k: Kit) {
   return k
 }
 
+function chest(t: number, k: Kit) {
+  const wood = [0xa9713f, 0x8f5a34, 0x5d7386, 0x7d4a7c][t - 1]!
+  const trim = [0x6b4a30, 0xc98a3a, 0xd9e2e6, GOLD][t - 1]!
+  const w = 0.5 + t * 0.05
+  k.box(wood, [w, 0.26, 0.38], { at: [0, 0.13, 0] })
+  k.add(new CylinderGeometry(0.19, 0.19, w, 10, 1, false, 0, Math.PI), wood, {
+    at: [0, 0.26, 0],
+    turn: [0, 0, Math.PI / 2],
+  })
+  for (const x of [-0.36, 0.36]) k.box(trim, [0.06, 0.3, 0.41], { at: [x * w * 1.05, 0.15, 0] })
+  k.box(trim, [w + 0.02, 0.04, 0.41], { at: [0, 0.26, 0] }).box(GOLD, [0.1, 0.12, 0.04], { at: [0, 0.24, 0.21] })
+  if (t >= 3) k.ball(t === 4 ? 0xf2789f : 0x6cc7e8, { at: [0, 0.47, 0], size: 0.06 })
+  return k
+}
+
+export function brambleGeometry(): BufferGeometry {
+  const k = new Kit()
+  around(6, 0.22, (x, z, a, i) => {
+    k.ring(i % 2 ? 0x6b5a3e : 0x57683c, 0.2, 0.035, { at: [x, 0.13, z], turn: [a, a * 1.7, 0.4] })
+    k.cone(0x8d7a55, 0.12, 0.03, { at: [x * 1.4, 0.24 + (i % 3) * 0.05, z * 1.4], turn: [z * 2, 0, -x * 2] })
+  })
+  k.ball(DARK_LEAF, { at: [0, 0.12, 0], size: [0.3, 0.16, 0.3] })
+  return k.build()
+}
+
 const BUILD: Record<number, (t: number, k: Kit) => Kit> = {
   [FAMILY.flower]: bloom,
   [FAMILY.orb]: orb,
   [FAMILY.creature]: creature,
   [FAMILY.stone]: stone,
   [FAMILY.shroom]: shroom,
+  [FAMILY.chest]: chest,
+  ...NATIVES,
 }
 const cache = new Map<number, BufferGeometry>()
 export function itemGeometry(item: number): BufferGeometry {
@@ -332,38 +312,202 @@ export function itemGeometry(item: number): BufferGeometry {
   return g
 }
 
-export const matte = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 })
+/** Adds a soft rim of light, which makes small shapes read against the ground. */
+function rim<T extends MeshStandardMaterial>(material: T, strength: number, soft = false): T {
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float facing = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+       outgoingLight += diffuseColor.rgb * pow(1.0 - facing, 2.5) * ${strength.toFixed(2)};
+       ${soft ? 'diffuseColor.a *= smoothstep(0.02, 0.62, facing);' : ''}
+       #include <opaque_fragment>`,
+    )
+  }
+  material.customProgramCacheKey = () => `rim${strength}${soft}`
+  return material
+}
+export const matte = rim(new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 }), 0.5)
+export const smooth = rim(new MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), 0.7)
 /** Orbs carry their own light. */
-const glowing = new MeshStandardMaterial({
-  vertexColors: true,
-  flatShading: true,
-  roughness: 0.4,
-  emissive: 0xffa630,
-  emissiveIntensity: 0.45,
-})
-export const materialFor = (item: number) => (familyOf(item) === FAMILY.orb ? glowing : matte)
+const glowing = rim(
+  new MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0xff8a00, emissiveIntensity: 0.2 }),
+  0.35,
+)
+export const softCloud = rim(
+  new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1,
+    transparent: true,
+    opacity: 0.96,
+    emissive: 0xc3d3ee,
+    emissiveIntensity: 0.62,
+  }),
+  0.2,
+  true,
+)
+/** Crystals keep their facets and catch the light. */
+const faceted = rim(
+  new MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.18,
+    emissive: 0x3a6fb0,
+    emissiveIntensity: 0.22,
+  }),
+  0.8,
+)
+/** Muted twins for items still stuck in fog. */
+const misted = new Map(
+  [matte, smooth, glowing, faceted].map(m => {
+    const twin = m.clone()
+    twin.color.set(0xbcc8d8)
+    twin.emissive.set(0x8fa3bf)
+    twin.emissiveIntensity = 0.22
+    return [m, twin] as const
+  }),
+)
+export function materialFor(item: number, inFog = false): MeshStandardMaterial {
+  const f = familyOf(item)
+  const m =
+    f === FAMILY.orb
+      ? glowing
+      : f === FAMILY.crystal
+        ? faceted
+        : f === FAMILY.stone || f === FAMILY.chest
+          ? matte
+          : smooth
+  return inFog ? (misted.get(m) ?? m) : m
+}
 
-export function fogGeometry(): BufferGeometry {
+export type Prop =
+  | 'oak'
+  | 'pine'
+  | 'snowpine'
+  | 'palm'
+  | 'willow'
+  | 'maple'
+  | 'rock'
+  | 'crystal'
+  | 'tuft'
+  | 'daisies'
+  | 'shell'
+  | 'log'
+  | 'islet'
+const props = new Map<Prop, BufferGeometry>()
+export function propGeometry(prop: Prop): BufferGeometry {
+  const known = props.get(prop)
+  if (known) return known
   const k = new Kit()
-  k.ball(0xdfe6ee, { at: [0, 0.08, 0], size: [0.5, 0.15, 0.5] })
-  around(5, 0.34, (x, z, _, i) =>
-    k.ball(i % 2 ? 0xcfd9e6 : 0xeef2f6, { at: [x, 0.1, z], size: [0.24, 0.15 + (i % 3) * 0.03, 0.24] }),
+  const crown = (a: number, b: number, c: number) =>
+    k
+      .stem(BARK, 0.55, 0.08)
+      .ball(a, { at: [0, 0.82, 0], size: [0.36, 0.33, 0.36] })
+      .ball(b, { at: [0.22, 0.66, 0.1], size: 0.23 })
+      .ball(c, { at: [-0.2, 0.7, 0.12], size: 0.24 })
+      .ball(b, { at: [0.02, 1.05, -0.05], size: 0.22 })
+  const tiers = (a: number, b: number, tip: number) =>
+    k
+      .stem(BARK, 0.35, 0.08)
+      .cone(a, 0.6, 0.42, { at: [0, 0.55, 0] })
+      .cone(b, 0.52, 0.34, { at: [0, 0.85, 0] })
+      .cone(tip, 0.42, 0.24, { at: [0, 1.15, 0] })
+  if (prop === 'oak') crown(0x5fa052, 0x79b85c, 0x4c8f4e)
+  if (prop === 'maple') crown(0xd9683a, 0xeb9a3e, 0xc4502f)
+  if (prop === 'willow') {
+    crown(0x9d8fc4, 0xb7a3d6, 0x8b83b8)
+    around(8, 0.36, (x, z) => k.ball(0xb7a3d6, { at: [x, 0.55, z], size: [0.05, 0.24, 0.05] }))
+  }
+  if (prop === 'pine') tiers(0x2f6a4c, 0x3c7a52, 0x4c8f5b)
+  if (prop === 'snowpine') tiers(0x4d8078, 0xc9dde2, 0xffffff)
+  if (prop === 'palm') {
+    for (let i = 0; i < 5; i++)
+      k.stem(0xb08455, 0.24, 0.07 - i * 0.006, { at: [i * i * 0.014, i * 0.21, 0], turn: [0, 0, -0.06 * i] })
+    around(7, 0.27, (x, z, a) =>
+      k.ball(0x58a65a, { at: [0.24 + x, 1.08, z], size: [0.3, 0.035, 0.09], turn: [0, -a, -0.35] }),
+    )
+    k.ball(0x7a5233, { at: [0.3, 1.0, 0.08], size: 0.06 }).ball(0x7a5233, { at: [0.18, 1.0, 0.09], size: 0.06 })
+  }
+  if (prop === 'rock')
+    k.rock(0x9aa5a8, { at: [0, 0.12, 0], size: [0.32, 0.22, 0.26] }).rock(0xb5bcb8, {
+      at: [0.28, 0.06, 0.1],
+      size: [0.15, 0.12, 0.13],
+    })
+  if (prop === 'crystal')
+    around(5, 0.12, (x, z, _, i) =>
+      k.add(new CylinderGeometry(0, 0.08, 0.4 + (i % 3) * 0.16, 5), i % 2 ? 0x9fd8ee : 0xc9b8f2, {
+        at: [x, 0.2, z],
+        turn: [z * 2, 0, -x * 2],
+      }),
+    )
+  if (prop === 'tuft')
+    around(7, 0.09, (x, z, _, i) =>
+      k.cone(i % 2 ? 0x6fa84e : 0x88bd58, 0.26 + (i % 3) * 0.05, 0.035, { at: [x, 0.12, z], turn: [z * 3, 0, -x * 3] }),
+    )
+  if (prop === 'daisies') {
+    daisy(k, 0, 0, 0.26, 0xfff6e8, 0.7)
+    daisy(k, 0.22, 0.1, 0.2, 0xf6b5c6, 0.6)
+    daisy(k, -0.17, 0.14, 0.22, 0xffe08a, 0.6)
+  }
+  if (prop === 'shell')
+    k.ball(0xf6b9a4, { at: [0, 0.07, 0], size: [0.15, 0.08, 0.13] }).ball(0xfff1e0, {
+      at: [0.24, 0.05, 0.1],
+      size: [0.09, 0.05, 0.08],
+    })
+  if (prop === 'log')
+    k.stem(BARK, 0.8, 0.13, { at: [0, -0.26, 0], turn: [0, 0, Math.PI / 2] }).ball(LEAF, {
+      at: [0.1, 0.25, 0],
+      size: [0.18, 0.05, 0.11],
+    })
+  if (prop === 'islet') {
+    k.ball(0xf0dba6, { at: [0, 0, 0], size: [1.3, 0.2, 1] }).ball(0x7fb350, {
+      at: [0, 0.14, 0],
+      size: [0.95, 0.28, 0.72],
+    })
+    for (const x of [-0.35, 0.25])
+      k.stem(BARK, 0.45, 0.06, { at: [x, 0.3, 0] }).ball(0x5fa052, { at: [x, 0.85, 0], size: 0.3 })
+  }
+  const g = k.build()
+  props.set(prop, g)
+  return g
+}
+
+/** The Wellspring stands at the near edge. Items leap out of it. */
+export function wellGeometry(): BufferGeometry {
+  const k = new Kit()
+  around(10, 0.42, (x, z, a, i) =>
+    k.box([0xa9b3b4, 0x939fa2, 0xbcc4c2][i % 3]!, [0.25, 0.26, 0.17], {
+      at: [x, 0.13, z],
+      turn: [0, -a + Math.PI / 2, 0],
+    }),
   )
+  k.add(new CylinderGeometry(0.4, 0.4, 0.04, 20), 0x7fe3e0, { at: [0, 0.2, 0] })
+  for (const [x, z] of [
+    [-0.62, 0.1],
+    [0.6, -0.1],
+  ] as const)
+    daisy(k, x, z, 0.2, 0xfff6e8, 0.6)
   return k.build()
 }
 
-export function islandGeometry(): BufferGeometry {
+export function cloudGeometry(): BufferGeometry {
   const k = new Kit()
-  k.add(new CylinderGeometry(6.9, 6.3, 0.5, 11), 0x6d9a52, { at: [0, -0.36, 0] })
-  k.add(new CylinderGeometry(6.35, 3.6, 2.2, 11), 0x9a7152, { at: [0, -1.7, 0] })
-  k.add(new ConeGeometry(3.7, 3, 9), 0x7b5843, { at: [0, -4.2, 0], turn: [Math.PI, 0, 0] })
-  around(9, 6.55, (x, z, _, i) => {
-    if (i % 3 === 0) k.rock(0x93a09c, { at: [x, 0, z], size: [0.4, 0.3, 0.35] })
-    else {
-      k.stem(BARK, 0.4, 0.09, { at: [x, -0.1, z] })
-      k.cone(DARK_LEAF, 0.9, 0.42, { at: [x, 0.65, z] })
-      k.cone(LEAF, 0.65, 0.32, { at: [x, 1.05, z] })
-    }
-  })
+  for (const [x, y, z, s] of [
+    [0, 0, 0, 0.9],
+    [0.9, -0.1, 0.1, 0.65],
+    [-0.9, -0.12, 0, 0.7],
+    [0.4, 0.3, -0.2, 0.6],
+    [-0.4, 0.22, 0.2, 0.55],
+  ] as const)
+    k.ball(0xffffff, { at: [x, y, z], size: [s, s * 0.6, s * 0.8] })
+  return k.build()
+}
+
+/** One tile's worth of mist. Neighbours overlap, so a bank of it looks continuous. */
+export function fogGeometry(): BufferGeometry {
+  const k = new Kit()
+  k.ball(0xe9eff7, { at: [0, 0.06, 0], size: [0.64, 0.2, 0.64] })
+  around(4, 0.33, (x, z, _, i) =>
+    k.ball(i % 2 ? 0xd6e0ee : 0xffffff, { at: [x, 0.13 + (i % 3) * 0.03, z], size: [0.33, 0.2, 0.33] }),
+  )
   return k.build()
 }
