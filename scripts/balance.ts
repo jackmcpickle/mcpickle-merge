@@ -20,6 +20,7 @@ const GAMES = Number(process.argv[2] ?? 12)
 const ISLANDS = 8
 const LIMIT_MS = 20 * 3600_000
 const SESSION_MS = 15 * 60_000
+const FIRST_DAY = 20_000
 const AWAY_MS = 4 * 3600_000
 
 const near = (i: number) => {
@@ -32,7 +33,14 @@ function decide(g: Game, v: View, style: Style, rnd: () => number): boolean {
   const { items, fog } = v
   for (let s = 0; s < 3; s++) if (g.deliver(s)) return true
   for (let k = 0; k < 4; k++) if (rnd() < 0.3 && g.upgrade(k)) return true
-  if (v.coins >= v.seedCost * 3 && !v.seedLeft && rnd() < 0.2 && g.sow(familyOf(v.orders[0]!))) return true
+  if (
+    v.coins >= v.seedCost * 3 &&
+    !v.seedLeft &&
+    rnd() < 0.2 &&
+    familyOf(v.orders[0]!) < FAMILY.chest &&
+    g.sow(familyOf(v.orders[0]!))
+  )
+    return true
   const empty = [...items.keys()].filter(i => v.open(i))
   const wanted = new Set(v.orders)
 
@@ -107,7 +115,8 @@ function play(engine: Engine, seed: number, style: Style) {
   const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647
   const g = engine.start(seed)
   if (style.calm) g.calm(true)
-  let day = 1
+  // A real day number, so weekly festivals run as they do for players.
+  let day = FIRST_DAY
   g.claimDay(day)
   const r = {
     first: 0,
@@ -120,11 +129,14 @@ function play(engine: Engine, seed: number, style: Style) {
     big: 0,
     chains: 0,
     diamonds: 0,
+    income: {} as Record<string, number>,
     earned: 0,
     minutes: [] as number[],
     stars: [] as number[],
     taps: [] as number[],
     levels: [] as number[],
+    finds: [] as number[],
+    found: 0,
     gaps: [] as number[],
   }
   let active = 0,
@@ -139,6 +151,8 @@ function play(engine: Engine, seed: number, style: Style) {
       r.stars.push(v.lastStars)
       r.taps.push(v.taps)
       r.levels.push(v.level)
+      r.finds.push(r.found)
+      r.found = 0
       islandStart = active
       g.nextIsland()
       continue
@@ -152,8 +166,12 @@ function play(engine: Engine, seed: number, style: Style) {
         if (e.group >= 5) r.big++
         r.first ||= active + style.ms
       }
+      if (e.kind === 'found') r.found++
       if (e.kind === 'diamonds') r.diamonds += e.amount
-      if ('coins' in e) r.earned += e.coins
+      if ('coins' in e) {
+        r.earned += e.coins
+        r.income[e.kind] = (r.income[e.kind] ?? 0) + e.coins
+      }
       if (e.kind === 'flow') {
         r.streak += e.streak
         if (e.depth) r.chains++
@@ -175,7 +193,7 @@ function play(engine: Engine, seed: number, style: Style) {
       session = 0
       clock += AWAY_MS
       g.tick(AWAY_MS)
-      const today = 1 + Math.floor(clock / 86_400_000)
+      const today = FIRST_DAY + Math.floor(clock / 86_400_000)
       if (today > day) {
         day = today
         g.claimDay(day)
@@ -216,7 +234,7 @@ async function report() {
     islands[name] = Object.fromEntries(
       Array.from({ length: ISLANDS }, (_, n) => [
         `isle ${n + 1}`,
-        `${minutes(name, n).toFixed(0)}m ${m(r => r.taps[n] ?? Infinity)}t ${m(r => r.stars[n] ?? 0)}* L${m(r => r.levels[n] ?? 0)}`,
+        `${minutes(name, n).toFixed(0)}m ${m(r => r.taps[n] ?? Infinity)}t L${m(r => r.levels[n] ?? 0)} ${m(r => r.stars[n] ?? 0)}* +${m(r => r.finds[n] ?? 0)}`,
       ]),
     )
     feel[name] = {
@@ -236,6 +254,13 @@ async function report() {
   }
   console.table(islands)
   console.table(feel)
+  const casual = by.get('casual')!
+  console.log(
+    'casual coins by source:',
+    ['order', 'goal', 'opened', 'festival', 'daily', 'level', 'found', 'bramble', 'sold']
+      .map(k => `${k} ${median(casual.map(r => r.income[k] ?? 0))}`)
+      .join(', '),
+  )
   let ok = true
   const target = (name: string, pass: boolean) => {
     console.log(`${pass ? 'pass' : 'MISS'}  ${name}`)
@@ -257,6 +282,10 @@ async function report() {
   target(
     'no island in the first eight takes over 60 min',
     every(n => by.get(n)![0]!.minutes.every((_, i) => minutes(n, i) <= 60)),
+  )
+  target(
+    'at least five new recipes on each of the first seven islands',
+    every(n => [0, 1, 2, 3, 4, 5, 6].every(i => median(by.get(n)!.map(r => r.finds[i] ?? 0)) >= 5)),
   )
   target(
     'every game finishes eight islands',

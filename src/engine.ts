@@ -4,11 +4,24 @@ export const CELLS = 81
 export const SAVE_WORDS = 410
 const EVENT_WORDS = 512
 
-export const FAMILY = { flower: 1, orb: 2, creature: 3, stone: 4, shroom: 5, chest: 6 } as const
+export const FAMILY = {
+  flower: 1,
+  orb: 2,
+  creature: 3,
+  stone: 4,
+  shroom: 5,
+  chest: 6,
+  shell: 7,
+  harvest: 8,
+  pottery: 9,
+  waymark: 10,
+  crystal: 11,
+  honey: 12,
+} as const
 export const familyOf = (item: number) => item >> 4
 export const tierOf = (item: number) => item & 15
 /** Chests stop early. */
-export const topTier = (item: number) => (familyOf(item) === FAMILY.chest ? 4 : 8)
+export const topTier = (item: number) => (familyOf(item) < FAMILY.chest ? 8 : familyOf(item) === FAMILY.chest ? 4 : 6)
 
 const OP = {
   move: 1,
@@ -36,7 +49,7 @@ export type GameEvent =
   | { kind: 'merged'; cell: number; item: number; group: number }
   | { kind: 'spawned'; cell: number; item: number; source: number }
   | { kind: 'cleared'; cell: number }
-  | { kind: 'light'; cell: number; amount: number }
+  | { kind: 'light'; cell: number; amount: number; orb: boolean }
   | { kind: 'flow'; streak: number; percent: number; depth: number }
   | { kind: 'surge'; charges: number }
   | { kind: 'order'; slot: number; coins: number; xp: number }
@@ -66,7 +79,7 @@ function decode(k: number, a: number, b: number, c: number): GameEvent {
     case 4:
       return { kind: 'cleared', cell: a }
     case 5:
-      return { kind: 'light', cell: a, amount: b }
+      return { kind: 'light', cell: a, amount: b, orb: c === 1 }
     case 6:
       return { kind: 'flow', streak: a, percent: b, depth: c }
     case 7:
@@ -235,8 +248,8 @@ export class Game {
   store(at: number) {
     return this.engine.act(this.h, OP.store, at)
   }
-  unpack(at: number) {
-    return this.engine.act(this.h, OP.unpack, at)
+  unpack(slot: number, to = CELLS) {
+    return this.engine.act(this.h, OP.unpack, slot, to)
   }
   tick(ms: number) {
     this.engine.tick(this.h, ms)
@@ -366,6 +379,13 @@ export class View {
   get satchel() {
     return this.words.subarray(220, 226)
   }
+  get goalSets() {
+    return this.at(235)
+  }
+  /** The family found only on this island, or 0. */
+  get native() {
+    return this.at(236)
+  }
   get goals() {
     return [226, 229, 232].map(i => ({ kind: this.at(i), need: this.at(i + 1), have: this.at(i + 2) }))
   }
@@ -395,7 +415,9 @@ export class View {
     return this.words.subarray(119, 119 + CELLS)
   }
   found(item: number) {
-    return ((this.at(23 + (familyOf(item) % 6)) >> (tierOf(item) - 1)) & 1) === 1
+    const f = familyOf(item)
+    const word = f > FAMILY.chest ? 402 + f - FAMILY.shell : 23 + (f % 6)
+    return ((this.at(word) >> (tierOf(item) - 1)) & 1) === 1
   }
   get fogTiles() {
     let n = 0
@@ -408,5 +430,6 @@ export class View {
 const RIPE_MS = 60_000
 export const REFILL_DIAMONDS = 15
 export const HINT_DIAMONDS = 2
-export const UNLOCK_LEVEL = [0, 1, 1, 2, 3, 5, 1] as const
-export const upgradeCost = (owned: number) => 60 * (owned + 1) ** 2
+/** Player level at which each family starts to appear. Native families have none. */
+export const UNLOCK_LEVEL: readonly number[] = [0, 1, 1, 2, 3, 5]
+export const upgradeCost = (owned: number) => (25 * (owned + 1) * (owned + 2) ** 2) / 2

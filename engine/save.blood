@@ -39,7 +39,7 @@ pub fn Game.write(g: Game, mut out: [u32]) -> bool {
     out[203] = g.hint_left
     out[204] = g.last_day
     out[205] = g.day_streak
-    out[206] = seed_cost(g.level)
+    out[206] = SEED_COINS
     
     out[208] = g.gifts
     out[209] = g.sanctuary
@@ -53,6 +53,9 @@ pub fn Game.write(g: Game, mut out: [u32]) -> bool {
     out[217] = g.last_stars
     out[218] = star_taps(g.island)
     out[219] = festival_need(least(g.gifts_claimed, FESTIVAL_GIFTS - 1u32))
+    out[235] = g.goal_sets
+    out[236] = native_of(g.island)
+    for i in 0..6 { out[402 + i] = g.found[6 + i] }
     out[238] = satchel_slots(g)
     out[239] = layout_of(g.island)
     for i in 0..6 { out[220 + i] = g.satchel[i] }
@@ -115,6 +118,8 @@ pub fn Game.read(from: [u32]) -> Option<Game> {
         g.gifts_claimed = from[215]
         g.upgrades[3] = from[216]
         g.last_stars = from[217]
+        g.goal_sets = least(from[235], 9999u32)
+        for i in 0..6 { g.found[6 + i] = from[402 + i] }
         for i in 0..6 {
             g.satchel[i] = from[220 + i]
             if g.satchel[i] != 0u32 && !valid_item(g.satchel[i]) { return .None }

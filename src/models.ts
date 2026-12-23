@@ -1,90 +1,8 @@
 /** Every 3D model, built from primitives and merged into one vertex-coloured mesh per item. */
-import {
-  BoxGeometry,
-  BufferAttribute,
-  type BufferGeometry,
-  Color,
-  ConeGeometry,
-  CylinderGeometry,
-  DodecahedronGeometry,
-  Euler,
-  IcosahedronGeometry,
-  Matrix4,
-  MeshStandardMaterial,
-  Quaternion,
-  SphereGeometry,
-  TorusGeometry,
-  Vector3,
-} from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { type BufferGeometry, ConeGeometry, CylinderGeometry, MeshStandardMaterial, SphereGeometry } from 'three'
 import { FAMILY, familyOf, tierOf } from './engine.ts'
-
-type V3 = readonly [number, number, number]
-interface Look {
-  at?: V3
-  size?: V3 | number
-  turn?: V3
-}
-
-/** Collects parts. Models stand on y = 0 and fit in a 1 x 1 tile. */
-class Kit {
-  private parts: BufferGeometry[] = []
-  add(shape: BufferGeometry, color: number, { at = [0, 0, 0], size = 1, turn = [0, 0, 0] }: Look = {}) {
-    const g = shape.index ? shape.toNonIndexed() : shape
-    const s = typeof size === 'number' ? new Vector3(size, size, size) : new Vector3(...size)
-    g.applyMatrix4(new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(...turn)), s))
-    g.deleteAttribute('uv')
-    const c = new Color(color)
-    const n = g.getAttribute('position').count
-    const colors = new Float32Array(n * 3)
-    for (let i = 0; i < n; i++) c.toArray(colors, i * 3)
-    g.setAttribute('color', new BufferAttribute(colors, 3))
-    this.parts.push(g)
-    return this
-  }
-  ball(color: number, look: Look) {
-    return this.add(new IcosahedronGeometry(1, 2), color, look)
-  }
-  rock(color: number, look: Look) {
-    return this.add(new DodecahedronGeometry(1), color, look)
-  }
-  stem(color: number, h: number, r: number, look: Look = {}) {
-    const [x, y, z] = look.at ?? [0, 0, 0]
-    return this.add(new CylinderGeometry(r * 0.8, r, h, 7), color, { ...look, at: [x, y + h / 2, z] })
-  }
-  cone(color: number, h: number, r: number, look: Look = {}) {
-    return this.add(new ConeGeometry(r, h, 7), color, look)
-  }
-  ring(color: number, r: number, tube: number, look: Look = {}) {
-    return this.add(new TorusGeometry(r, tube, 6, 20), color, look)
-  }
-  box(color: number, size: V3, look: Look = {}) {
-    return this.add(new BoxGeometry(...size), color, look)
-  }
-  build(): BufferGeometry {
-    return mergeGeometries(this.parts)
-  }
-}
-
-const LEAF = 0x5fa052,
-  DARK_LEAF = 0x3c7a4a,
-  BARK = 0x8a5a3c,
-  CREAM = 0xfff1d6,
-  GOLD = 0xffc23d,
-  INK = 0x26313a
-const around = (n: number, r: number, f: (x: number, z: number, a: number, i: number) => void) => {
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2
-    f(Math.cos(a) * r, Math.sin(a) * r, a, i)
-  }
-}
-
-function daisy(k: Kit, x: number, z: number, h: number, petal: number, s = 1) {
-  k.stem(LEAF, h, 0.03 * s, { at: [x, 0, z] })
-  k.ball(LEAF, { at: [x + 0.08 * s, h * 0.4, z], size: [0.1 * s, 0.025, 0.05 * s] })
-  around(7, 0.13 * s, (px, pz) => k.ball(petal, { at: [x + px, h, z + pz], size: [0.075 * s, 0.035 * s, 0.075 * s] }))
-  k.ball(GOLD, { at: [x, h + 0.02, z], size: [0.08 * s, 0.05 * s, 0.08 * s] })
-}
+import { BARK, CREAM, DARK_LEAF, GOLD, INK, Kit, LEAF, type V3, around, daisy } from './kit.ts'
+import { NATIVES } from './natives.ts'
 
 function bloom(t: number, k: Kit) {
   const PINK = 0xf2789f,
@@ -137,6 +55,43 @@ function bloom(t: number, k: Kit) {
 function orb(t: number, k: Kit) {
   const core = [0xffd75e, 0xffc63a, 0xffb21f, 0xffa31a, 0xff9612, 0xff8420, 0xd9d6ff, 0xffd84a][t - 1]!
   const r = 0.09 + t * 0.026
+  if (t === 1) {
+    // Spark: a four-pointed star
+    for (const [i, [x, y]] of (
+      [
+        [0, 1],
+        [1, 0],
+        [0, -1],
+        [-1, 0],
+      ] as const
+    ).entries())
+      k.cone(core, 0.2, 0.06, { at: [x * 0.1, 0.24 + y * 0.1, 0], turn: [0, 0, (-i * Math.PI) / 2] })
+    return k.ball(0xfff3b8, { at: [0, 0.24, 0], size: 0.075 })
+  }
+  if (t === 2)
+    // Candle
+    return k
+      .stem(0xc98a3a, 0.05, 0.2)
+      .stem(CREAM, 0.26, 0.12, { at: [0, 0.05, 0] })
+      .ball(CREAM, { at: [0.08, 0.26, 0.05], size: [0.04, 0.08, 0.04] })
+      .stem(INK, 0.06, 0.012, { at: [0, 0.3, 0] })
+      .ball(core, { at: [0, 0.42, 0], size: [0.055, 0.075, 0.055] })
+      .cone(core, 0.13, 0.045, { at: [0, 0.52, 0] })
+  if (t === 3) {
+    // Firefly jar
+    k.turned(0xffe08a, [
+      [0, 0],
+      [0.2, 0],
+      [0.23, 0.06],
+      [0.23, 0.32],
+      [0.15, 0.42],
+      [0.15, 0.47],
+    ])
+      .stem(0x9fb4bd, 0.07, 0.17, { at: [0, 0.46, 0] })
+      .ring(CREAM, 0.16, 0.018, { at: [0, 0.44, 0], turn: [Math.PI / 2, 0, 0] })
+    around(6, 0.215, (x, z, _, i) => k.ball(0xfff8dc, { at: [x, 0.1 + ((i * 2) % 5) * 0.055, z], size: 0.042 }))
+    return k
+  }
   if (t === 4) {
     // Lantern
     k.stem(0x55656f, 0.08, 0.2)
@@ -153,10 +108,7 @@ function orb(t: number, k: Kit) {
   }
   const y = 0.2 + r
   k.ball(core, { at: [0, y, 0], size: r })
-  if (t >= 2)
-    around(t === 2 ? 3 : 5, r + 0.1, (x, z, a) =>
-      k.ball(0xfff6d6, { at: [x, y + Math.sin(a * 2) * 0.06, z], size: 0.028 + t * 0.003 }),
-    )
+  around(5, r + 0.1, (x, z, a) => k.ball(0xfff6d6, { at: [x, y + Math.sin(a * 2) * 0.06, z], size: 0.028 + t * 0.003 }))
   if (t === 6) k.ring(GOLD, 0.36, 0.025, { at: [0, y, 0], turn: [1.2, 0, 0] })
   if (t === 7)
     k.ball(0xd9d3ee, { at: [0.12, y + 0.1, 0.2], size: 0.07 })
@@ -340,6 +292,7 @@ const BUILD: Record<number, (t: number, k: Kit) => Kit> = {
   [FAMILY.stone]: stone,
   [FAMILY.shroom]: shroom,
   [FAMILY.chest]: chest,
+  ...NATIVES,
 }
 const cache = new Map<number, BufferGeometry>()
 export function itemGeometry(item: number): BufferGeometry {
@@ -389,9 +342,20 @@ export const softCloud = rim(
   0.2,
   true,
 )
+/** Crystals keep their facets and catch the light. */
+const faceted = rim(
+  new MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.18,
+    emissive: 0x3a6fb0,
+    emissiveIntensity: 0.22,
+  }),
+  0.8,
+)
 /** Muted twins for items still stuck in fog. */
 const misted = new Map(
-  [matte, smooth, glowing].map(m => {
+  [matte, smooth, glowing, faceted].map(m => {
     const twin = m.clone()
     twin.color.set(0x93a4bd)
     twin.emissive.set(0x8fa3bf)
@@ -401,7 +365,14 @@ const misted = new Map(
 )
 export function materialFor(item: number, inFog = false): MeshStandardMaterial {
   const f = familyOf(item)
-  const m = f === FAMILY.orb ? glowing : f === FAMILY.stone || f === FAMILY.chest ? matte : smooth
+  const m =
+    f === FAMILY.orb
+      ? glowing
+      : f === FAMILY.crystal
+        ? faceted
+        : f === FAMILY.stone || f === FAMILY.chest
+          ? matte
+          : smooth
   return inFog ? (misted.get(m) ?? m) : m
 }
 

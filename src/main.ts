@@ -15,7 +15,17 @@ import {
 } from './engine.ts'
 import '@fontsource-variable/baloo-2'
 import { COACH } from './coach.ts'
-import { FAMILIES, FAMILY_NAMES, FAMILY_NOTES, goalText, islandName, itemName, itemOf, tiersOf } from './items.ts'
+import {
+  FAMILIES,
+  FAMILY_NAMES,
+  FAMILY_NOTES,
+  goalText,
+  homeOf,
+  islandName,
+  itemName,
+  itemOf,
+  tiersOf,
+} from './items.ts'
 import { placeIcons } from './icons.ts'
 import { clearSave, readSave, writeSave } from './save.ts'
 import { Board } from './scene.ts'
@@ -27,7 +37,8 @@ const $ = (id: string) => {
   return el
 }
 const button = (id: string) => $(id) as HTMLButtonElement
-const DRAWN = FAMILIES.filter(f => f !== FAMILY.chest)
+const DRAWN = FAMILIES.filter(f => f < FAMILY.chest)
+const CALM_UI = matchMedia('(prefers-reduced-motion: reduce)').matches
 const localDay = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000)
 
 async function boot() {
@@ -60,23 +71,41 @@ function run(game: Game, firstStep: number) {
 
   // ── Messages ──────────────────────────────────────────────────────────────
   const toast = (text: string, big = false) => {
+    const box = $('toasts')
+    // The same news twice replaces the old message instead of stacking up.
+    for (const old of box.children) if (old.textContent === text) old.remove()
     const el = document.createElement('div')
     el.className = big ? 'toast big' : 'toast'
     el.textContent = text
-    const box = $('toasts')
     box.append(el)
-    while (box.children.length > 3) box.firstElementChild?.remove()
+    while (box.children.length > 2) box.firstElementChild?.remove()
     setTimeout(() => el.remove(), big ? 2600 : 1900)
+  }
+  /** Small numbers that rise from the tile where something happened. */
+  const float = (cell: number, words: string, delay = 0, heat = 0) => {
+    const el = document.createElement('div')
+    const at = board.screen(cell)
+    el.className = 'float'
+    el.textContent = words
+    el.style.left = `${at.x}px`
+    el.style.top = `${at.y}px`
+    el.style.fontSize = `${15 + Math.min(10, heat) * 1.3}px`
+    el.style.animationDelay = `${delay}s`
+    const box = $('floats')
+    box.append(el)
+    while (box.children.length > 12) box.firstElementChild?.remove()
+    setTimeout(() => el.remove(), 1100 + delay * 1000)
   }
   const announce = (events: readonly GameEvent[]) => {
     let merges = 0
+    const heat = view.streak
     for (const e of events) {
       if (e.kind === 'flow') {
         chime(e.streak - 1, merges++ * 0.28)
         if (e.depth > 0) toast(e.depth === 1 ? 'Chain merge!' : `Chain of ${e.depth + 1}!`, true)
       } else if (e.kind === 'surge') toast(`Surge! ${e.charges} charges back`, true)
       else if (e.kind === 'level') {
-        const family = DRAWN.find(f => UNLOCK_LEVEL[f] === e.level)
+        const family = e.level > 1 && DRAWN.find(f => UNLOCK_LEVEL[f] === e.level)
         toast(
           family ? `Level ${e.level}: ${FAMILY_NAMES[family]} unlocked` : `Level ${e.level}! Wellspring refilled`,
           true,
@@ -87,20 +116,20 @@ function run(game: Game, firstStep: number) {
         fanfare()
       } else if (e.kind === 'found' && tierOf(e.item) > 1) toast(`New recipe: ${itemName(e.item)}`)
       else if (e.kind === 'spawned') {
-        if (e.source === 3) toast('Lucky extra!')
+        if (e.source === 3) float(e.cell, 'Lucky!', merges * 0.28, 4)
         chime(0, 0, 0.05)
+      } else if (e.kind === 'light') {
+        float(e.cell, `+${e.amount.toLocaleString()} light`, 0.2 + merges * 0.28, e.orb ? 8 : heat)
       } else if (e.kind === 'hint') board.showHint(e.from, e.to)
       else if (e.kind === 'goal') {
-        toast(`Goal done: +${e.coins} coins, +${e.diamonds} diamond`, true)
+        toast(`Goal done: +${e.coins} coins${e.diamonds ? `, +${e.diamonds} diamond` : ''}`, true)
         fanfare()
       } else if (e.kind === 'festival') toast(`Festival gift ${e.gift} of 8!`, true)
       else if (e.kind === 'gift')
         toast(e.chests === 1 ? 'A chest is in your basket' : `${e.chests} chests are in your basket`)
-      else if (e.kind === 'opened') toast(`Chest: +${e.coins} coins`)
-      else if (e.kind === 'bramble' && e.left === 0) toast('Bramble cleared')
+      else if (e.kind === 'opened') float(e.cell, `+${e.coins} coins`, 0, 6)
       else if (e.kind === 'island') {
-        islandDone(e.stars, e.taps)
-        fanfare()
+        finale(e.stars, e.taps)
       } else if (e.kind === 'daily') toast(`Day ${e.streak}: +${e.coins} coins, +${e.diamonds} diamonds`, true)
       if (COACH[coach]?.done(e, view)) {
         coach++
@@ -151,6 +180,11 @@ function run(game: Game, firstStep: number) {
   const meter = (have: number, need: number) =>
     `<div class="meter"><i style="width:${Math.min(100, (have / need) * 100)}%"></i></div>`
   const locked = (f: number) => (UNLOCK_LEVEL[f] ?? 1) > view.level
+  const noteOn = (f: number) => {
+    const home = homeOf(f)
+    if (home) return `Found on ${islandName(home)}. ${view.island >= home ? FAMILY_NOTES[f] : ''}`
+    return locked(f) ? `Unlocks at level ${UNLOCK_LEVEL[f]}.` : FAMILY_NOTES[f]
+  }
 
   const recipes = () =>
     open(
@@ -160,7 +194,7 @@ function run(game: Game, firstStep: number) {
             ? `<li>${picture(item)}${itemName(item)}</li>`
             : `<li class="unknown">${picture(item)}Not found</li>`,
         )
-        return `<h3>${FAMILY_NAMES[f]}</h3><p>${locked(f) ? `Unlocks at level ${UNLOCK_LEVEL[f]}.` : FAMILY_NOTES[f]}</p><ul class="recipes">${cells.join('')}</ul>`
+        return `<h3>${FAMILY_NAMES[f]}</h3><p>${noteOn(f)}</p><ul class="recipes">${cells.join('')}</ul>`
       }).join('')}`,
     )
 
@@ -218,7 +252,7 @@ function run(game: Game, firstStep: number) {
 
   const goals = () => {
     const gifts = view.festivalGifts
-    open(`<h2>Goals</h2><p>New ones each day. Finish all three for two chests.</p>${view.goals
+    open(`<h2>Goals</h2><p>${view.goalSets ? 'Finish all three for a chest and a fresh set. Tomorrow they pay diamonds again.' : 'Finish all three for two chests and a fresh set.'}</p>${view.goals
       .map(g =>
         row(
           goalText(g.kind, g.need),
@@ -266,10 +300,23 @@ function run(game: Game, firstStep: number) {
         }),
     )
 
+  /** The island gets its moment before any dialog covers it. */
+  const finale = (stars: number, taps: number) => {
+    const done = view.island
+    toast('The fog is gone!', true)
+    board.celebrate()
+    for (let i = 0; i < 4; i++) for (const [k, s] of [5, 7, 9, 12].entries()) chime(s + i, i * 0.55 + k * 0.09, 0.09)
+    setTimeout(
+      () => {
+        if (view.island === done && !dialog.open) islandDone(stars, taps)
+      },
+      CALM_UI ? 600 : 2600,
+    )
+  }
   const islandDone = (stars: number, taps: number) => {
     const wins = [true, taps <= view.starTaps, view.islandStreak >= 6]
     open(
-      `<h2>${islandName(view.island)} is clear!</h2><p>${wins.map(w => `<span class="star ${w ? 'won' : ''}">★</span>`).join('')}</p>
+      `<h2>${islandName(view.island)} is clear!</h2><p>${wins.map((w, i) => `<span class="star ${w ? 'won' : ''}" style="animation-delay:${0.25 + i * 0.4}s">★</span>`).join('')}</p>
       <p>${stars} of 3 stars, 5 diamonds and a chest. Next: ${islandName(view.island + 1)}, where the fog is thicker.</p>
       <p>Items stay behind, except what is in your satchel. Mosslings left here retire to the sanctuary.</p>${buy(0, 'Set sail')} ${buy(1, 'Stay a little')}`,
       () =>
@@ -282,6 +329,7 @@ function run(game: Game, firstStep: number) {
   const sail = () => {
     act(() => game.nextIsland())
     toast(`Welcome to ${islandName(view.island)}`, true)
+    if (homeOf(view.native) === view.island) toast(`New here: ${FAMILY_NAMES[view.native]}`)
   }
 
   // ── HUD ───────────────────────────────────────────────────────────────────
@@ -326,7 +374,7 @@ function run(game: Game, firstStep: number) {
       $('orders').innerHTML = [...view.orders]
         .map(
           (o, n) =>
-            `<div class="order ${ready[n] ? 'ready' : ''}"><button data-n="${n}" aria-label="${ready[n] ? 'Deliver' : 'Wanted:'} ${itemName(o)}" title="${itemName(o)}">${picture(o)}<small>${ready[n] ? 'Deliver' : itemName(o)}</small></button><button class="skip" data-skip="${n}" aria-label="Swap this order" ${view.skipLeft ? 'disabled' : ''}>↻</button></div>`,
+            `<div class="order ${ready[n] ? 'ready' : ''}"><button data-n="${n}" aria-label="${ready[n] ? 'Deliver' : 'Wanted:'} ${itemName(o)}" title="${itemName(o)}">${picture(o)}<small>${ready[n] ? 'Deliver' : itemName(o)}</small></button><button class="skip" data-skip="${n}" aria-label="Swap this order" ${view.skipLeft ? 'disabled' : ''}>↻ Swap</button></div>`,
         )
         .join('')
     }
@@ -346,6 +394,54 @@ function run(game: Game, firstStep: number) {
     if (!b) return
     if (b.dataset.skip) act(() => game.skip(Number(b.dataset.skip)))
     else act(() => game.deliver(Number(b.dataset.n)), `You need a ${itemName(view.orders[Number(b.dataset.n)]!)}`)
+  })
+  // A satchel item can be dragged to any tile. A plain click puts it near the middle.
+  let packed = -1
+  let ghost: HTMLElement | null = null
+  const dropGhost = () => {
+    ghost?.remove()
+    ghost = null
+    packed = -1
+    board.setCursor(-1)
+    board.attract(0)
+  }
+  $('satchel').addEventListener('pointerdown', e => {
+    const b = (e.target as Element).closest('button')
+    const slot = Number(b?.dataset.n ?? -1)
+    if (!b || e.button !== 0 || packed >= 0 || !view.satchel[slot]) return
+    packed = slot
+    const from = { x: e.clientX, y: e.clientY }
+    const id = e.pointerId
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== id) return
+      if (!ghost && Math.hypot(m.clientX - from.x, m.clientY - from.y) > 8) {
+        ghost = document.createElement('div')
+        ghost.className = 'ghost'
+        ghost.innerHTML = picture(view.satchel[slot]!)
+        document.body.append(ghost)
+        board.attract(view.satchel[slot]!)
+      }
+      if (!ghost) return
+      const y = m.clientY - rise(m, Math.hypot(m.clientX - from.x, m.clientY - from.y))
+      ghost.style.transform = `translate(${m.clientX - 36}px, ${y - 36}px)`
+      board.setCursor(board.pick(m.clientX, y), true)
+    }
+    const end = (u: PointerEvent) => {
+      if (u.pointerId !== id) return
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', end)
+      removeEventListener('pointercancel', end)
+      const dragged = ghost !== null
+      dropGhost()
+      if (!dragged || u.type !== 'pointerup') return
+      const to = board.pick(u.clientX, u.clientY - rise(u, Math.hypot(u.clientX - from.x, u.clientY - from.y)))
+      if (to < 0 || overSatchel(u.clientX, u.clientY)) return
+      if (view.open(to)) act(() => game.unpack(slot, to), noRoom)
+      else toast('Drop it on an empty tile')
+    }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', end)
+    addEventListener('pointercancel', end)
   })
   $('satchel').addEventListener('click', e => {
     const b = (e.target as Element).closest('button')
@@ -428,7 +524,15 @@ function run(game: Game, firstStep: number) {
       const f = use(cell)
       if (f) act(f, noRoom)
     })
-    info.querySelector('[data-do=sell]')?.addEventListener('click', () => act(() => game.sell(cell)))
+    const sell = info.querySelector<HTMLButtonElement>('[data-do=sell]')
+    sell?.addEventListener('click', () => {
+      // Anything that took work to make asks first.
+      if (tierOf(item) < 3 || sell.dataset.sure) act(() => game.sell(cell))
+      else {
+        sell.dataset.sure = 'yes'
+        sell.textContent = `Really sell for ${3 ** (tierOf(item) - 1)}?`
+      }
+    })
     const half = info.offsetWidth / 2 + 8
     info.style.left = `${Math.max(half, Math.min(innerWidth - half, at.x))}px`
     info.style.top = `${at.y - 8}px`
@@ -453,6 +557,9 @@ function run(game: Game, firstStep: number) {
       )
     }
   }
+  /** Under a finger, the item floats higher the further it is dragged, so it stays in view. */
+  const rise = (e: PointerEvent, travelled: number) =>
+    e.pointerType === 'touch' ? Math.max(0, Math.min(46, Math.abs(travelled) - 8)) : 0
   const overSatchel = (x: number, y: number) => {
     const r = $('satchel').getBoundingClientRect()
     return x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8
@@ -463,6 +570,11 @@ function run(game: Game, firstStep: number) {
   let startX = 0
   let startY = 0
   let dragging = false
+  let furthest = 0
+  const lifting = (e: PointerEvent) => {
+    furthest = Math.max(furthest, Math.hypot(e.clientX - startX, e.clientY - startY))
+    return rise(e, furthest)
+  }
   canvas.addEventListener('pointerdown', e => {
     if (pointer !== -1 || e.button !== 0) return
     pressed = selected
@@ -473,6 +585,7 @@ function run(game: Game, firstStep: number) {
     startX = e.clientX
     startY = e.clientY
     dragging = false
+    furthest = 0
     canvas.setPointerCapture(pointer)
   })
   canvas.addEventListener('pointermove', e => {
@@ -482,10 +595,11 @@ function run(game: Game, firstStep: number) {
       board.attract(view.items[held]!)
     }
     if (!dragging) return
-    board.drag(held, e.clientX, e.clientY)
+    const y = e.clientY - lifting(e)
+    board.drag(held, e.clientX, y)
     const over = overSatchel(e.clientX, e.clientY)
     $('satchel').classList.toggle('over', over)
-    board.setCursor(over ? -1 : board.pick(e.clientX, e.clientY), true)
+    board.setCursor(over ? -1 : board.pick(e.clientX, y), true)
   })
   const release = (e: PointerEvent, cancelled: boolean) => {
     if (e.pointerId !== pointer) return
@@ -499,7 +613,7 @@ function run(game: Game, firstStep: number) {
     if (dragging && !cancelled && overSatchel(e.clientX, e.clientY)) {
       board.settle(from)
       act(() => game.store(from), 'Your satchel is full')
-    } else if (dragging) drop(from, cancelled ? -1 : board.pick(e.clientX, e.clientY))
+    } else if (dragging) drop(from, cancelled ? -1 : board.pick(e.clientX, e.clientY - lifting(e)))
     else if (!cancelled) {
       selected = pressed
       tap(from)

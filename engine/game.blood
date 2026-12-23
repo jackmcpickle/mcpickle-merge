@@ -9,6 +9,8 @@ pub const ORB: u32 = 2
 pub const CREATURE: u32 = 3
 /// Chests are items, but never grow, and are never drawn or ordered.
 pub const CHEST: u32 = 6
+/// Families after chests are native to one place each, in layout order.
+pub const LAST_FAMILY: u32 = CHEST + LAYOUTS
 pub const LAYOUTS: u32 = 6
 pub const EVENT_WORDS: u64 = 512
 
@@ -17,7 +19,7 @@ pub const EV_USED: u32 = 1       // cell, into cell, item
 pub const EV_MERGED: u32 = 2     // cell, new item, group size
 pub const EV_SPAWNED: u32 = 3    // cell, item, source (1 well, 2 basket, 3 lucky, 4 merge extra, 5 harvest, 6 chest, 7 satchel)
 pub const EV_CLEARED: u32 = 4    // cell
-pub const EV_LIGHT: u32 = 5      // from cell, amount
+pub const EV_LIGHT: u32 = 5      // from cell, amount, 1 from an orb
 pub const EV_FLOW: u32 = 6       // streak, multiplier percent, cascade depth
 pub const EV_SURGE: u32 = 7      // charges refunded
 pub const EV_ORDER: u32 = 8      // slot, coins, xp
@@ -94,8 +96,11 @@ pub const GOAL_FIND: u32 = 6
     pub week: u32 = 0
     pub points: u32 = 0
     pub gifts_claimed: u32 = 0
-    /// One bit per discovered tier, per family. Chests use slot 0.
-    pub found: [u32; 6]
+    pub goal_sets: u32 = 0
+    /// The last merge a hint showed, so paying again never repeats it.
+    pub last_hint: u32 = 0
+    /// One bit per discovered tier. See `found_slot`.
+    pub found: [u32; 12]
     pub events: [u32; 512]
     pub event_len: u64 = 0
 }
@@ -106,9 +111,21 @@ pub fn tier_of(item: u32) -> u32 { item % 16u32 }
 pub fn valid_item(item: u32) -> bool {
     let f = family_of(item)
     let t = tier_of(item)
-    f >= 1u32 && f <= CHEST && t >= 1u32 && t <= top_tier(item)
+    f >= 1u32 && f <= LAST_FAMILY && t >= 1u32 && t <= top_tier(item)
 }
-pub fn top_tier(item: u32) -> u32 { if family_of(item) == CHEST { CHEST_TIERS } else { MAX_TIER } }
+pub fn top_tier(item: u32) -> u32 {
+    let f = family_of(item)
+    if f == CHEST { CHEST_TIERS } else if f > CHEST { NATIVE_TIERS } else { MAX_TIER }
+}
+/// The family found only on this island, or 0. The first island has none until it returns.
+pub fn native_of(island: u32) -> u32 {
+    let place = layout_of(island)
+    if place > 0u32 { CHEST + place } else if island > 1u32 { LAST_FAMILY } else { 0u32 }
+}
+fn found_slot(item: u32) -> u64 {
+    let f = family_of(item)
+    if f > CHEST { (f - 1u32).to_u64() } else { (f % 6u32).to_u64() }
+}
 
 fn gap(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
 fn dist2(a: u64, b: u64) -> u64 {
@@ -150,6 +167,8 @@ fn emit(mut g: Game, kind: u32, a: u32, b: u32, c: u32) {
 }
 
 fn roll_family(mut g: Game) -> u32 {
+    let native = native_of(g.island)
+    if native > 0u32 && roll(mut g, 100u32) < NATIVE_PCT { return native }
     let open: u32 = 0
     for f in 1u32..FAMILIES + 1u32 { if unlock_level(f) <= g.level { open += 1u32 } }
     let pick = roll(mut g, open)
@@ -228,7 +247,7 @@ fn lay_island(mut g: Game) {
             if deepest == CELLS || depth > depth_of(deepest, layout) { deepest = i }
             if roll(mut g, 100u32) < FOG_ITEM_PCT {
                 let family = roll_family(mut g)
-                g.items[i] = item_of(family, least(1u32 + roll(mut g, 2u32) + depth / 2u32, 4u32))
+                g.items[i] = item_of(family, buried_tier(depth, g.island, roll(mut g, 2u32)))
             }
         }
     }
@@ -262,7 +281,7 @@ pub fn Game.start(seed: u32) -> Game {
         fog: [0u32; 81]
         orders: [0u32; 3]
         upgrades: [0u32; 4]
-        found: [0u32; 6]
+        found: [0u32; 12]
         events: [0u32; 512]
         thorns: [0u32; 81]
         ripe: [0u32; 81]
@@ -327,7 +346,7 @@ fn gain_xp(mut g: Game, amount: u32) {
 }
 
 fn discover(mut g: Game, item: u32) {
-    let f = (family_of(item) % 6u32).to_u64()
+    let f = found_slot(item)
     let bit = 1u32 << (tier_of(item) - 1u32)
     if g.found[f] & bit != 0u32 { return }
     g.found[f] = g.found[f] | bit
@@ -356,8 +375,8 @@ fn clear_fog(mut g: Game, cell: u64) {
 }
 
 /// Light flows to the nearest foggy tile first and spills over to the next.
-fn shine(mut g: Game, from: u64, amount: u32) {
-    emit(mut g, EV_LIGHT, from.to_u32(), amount, 0u32)
+fn shine(mut g: Game, from: u64, amount: u32, orb: u32) {
+    emit(mut g, EV_LIGHT, from.to_u32(), amount, orb)
     let left = amount
     while left > 0u32 {
         let best = CELLS
@@ -393,11 +412,17 @@ fn goal(mut g: Game, kind: u32, amount: u32) {
             if have >= it.need {
                 let coins = goal_coins(g.level)
                 g.coins = add_cap(g.coins, coins)
-                emit(mut g, EV_GOAL, i.to_u32(), coins, GOAL_DIAMONDS)
-                earn_diamonds(mut g, GOAL_DIAMONDS)
+                let gems = if g.goal_sets == 0u32 { GOAL_DIAMONDS } else { 0u32 }
+                emit(mut g, EV_GOAL, i.to_u32(), coins, gems)
+                if gems > 0u32 { earn_diamonds(mut g, gems) }
                 let done = true
                 for k in 0..3 { if g.goals[k].have < g.goals[k].need { done = false } }
-                if done { give_chests(mut g, 2u32) }
+                if done {
+                    give_chests(mut g, if g.goal_sets == 0u32 { 2u32 } else { 1u32 })
+                    g.goal_sets = least(g.goal_sets + 1u32, 9999u32)
+                    set_goals(mut g)
+                    return
+                }
             }
         }
     }
@@ -417,7 +442,7 @@ fn set_goals(mut g: Game) {
             _ => 2u32
         }
         // A finished recipe book leaves nothing to find.
-        if kind == GOAL_FIND && g.level > 8u32 { kind = GOAL_MERGE; need = 40u32 }
+        if kind == GOAL_FIND && g.level > 14u32 { kind = GOAL_MERGE; need = 40u32 }
         g.goals[i] = Goal { kind: kind, need: need, have: 0u32 }
     }
 }
@@ -574,7 +599,7 @@ fn resolve(mut g: Game, at: u64, held: u64) -> u32 {
         gain = gain * (100u32 + CASCADE_PCT * depth) / 100u32
         gain = gain * (100u32 + STAR_LIGHT_PCT * g.stars) / 100u32
         gain_xp(mut g, gain)
-        shine(mut g, at, gain)
+        shine(mut g, at, gain, 0u32)
         if roll(mut g, 100u32) < LUCKY_PCT {
             let spot = empty_near(g, at)
             if spot < CELLS { place(mut g, spot, next, 3u32) }
@@ -655,7 +680,7 @@ pub fn Game.use_orb(mut g: Game, cell: u64) -> u32 {
     if !loose(g, cell) || family_of(g.items[cell]) != ORB { return 0u32 }
     let amount = orb_light(tier_of(g.items[cell]))
     g.items[cell] = 0u32
-    shine(mut g, cell, amount)
+    shine(mut g, cell, amount, 1u32)
     spend_calm(mut g)
     1u32
 }
@@ -675,7 +700,7 @@ pub fn Game.harvest(mut g: Game, cell: u64) -> u32 {
 pub fn Game.open_chest(mut g: Game, cell: u64) -> u32 {
     if !loose(g, cell) || family_of(g.items[cell]) != CHEST { return 0u32 }
     let tier = tier_of(g.items[cell])
-    let coins = 15u32 * worth(tier) + roll(mut g, 10u32)
+    let coins = chest_coins(tier)
     g.items[cell] = 0u32
     g.coins = add_cap(g.coins, coins)
     emit(mut g, EV_OPENED, cell.to_u32(), tier, coins)
@@ -683,7 +708,7 @@ pub fn Game.open_chest(mut g: Game, cell: u64) -> u32 {
     let family = roll_family(mut g)
     for _ in 0..(tier + 2u32).to_u64() {
         let spot = empty_near(g, cell)
-        if spot < CELLS { place(mut g, spot, item_of(family, tier), 6u32) }
+        if spot < CELLS { place(mut g, spot, item_of(family, tier + 1u32), 6u32) }
     }
     1u32
 }
@@ -705,13 +730,16 @@ pub fn Game.store(mut g: Game, cell: u64) -> u32 {
     0u32
 }
 
-pub fn Game.unpack(mut g: Game, slot: u64) -> u32 {
+/// Puts an item on `to` when that tile is open, otherwise near the middle.
+pub fn Game.unpack(mut g: Game, slot: u64, to: u64) -> u32 {
     if slot >= 6 || g.satchel[slot] == 0u32 { return 0u32 }
-    let spot = empty_near(g, 40)
+    let aimed = to < CELLS && open_tile(g, to)
+    let spot = if aimed { to } else { empty_near(g, 40) }
     if spot == CELLS { return 0u32 }
     let item = g.satchel[slot]
     g.satchel[slot] = 0u32
     place(mut g, spot, item, 7u32)
+    if aimed { let _ = resolve(mut g, spot, CELLS) }
     1u32
 }
 
@@ -764,8 +792,8 @@ pub fn Game.upgrade(mut g: Game, kind: u64) -> u32 {
 /// Buys seeds: the next draws from the Wellspring favour one family.
 pub fn Game.sow(mut g: Game, family: u64) -> u32 {
     if family < 1 || family > FAMILIES.to_u64() || g.seed_left > 0u32 { return 0u32 }
-    if unlock_level(family.to_u32()) > g.level || g.coins < seed_cost(g.level) { return 0u32 }
-    g.coins -= seed_cost(g.level)
+    if unlock_level(family.to_u32()) > g.level || g.coins < SEED_COINS { return 0u32 }
+    g.coins -= SEED_COINS
     g.seed_family = family.to_u32()
     g.seed_left = SEED_DRAWS
     1u32
@@ -777,6 +805,7 @@ pub fn Game.hint(mut g: Game) -> u32 {
     let from = CELLS
     let to = CELLS
     let best: u32 = 0
+    let shown: u32 = 0
     for a in 0..CELLS {
         if loose(g, a) && tier_of(g.items[a]) < top_tier(g.items[a]) {
             for b in 0..CELLS {
@@ -784,22 +813,39 @@ pub fn Game.hint(mut g: Game) -> u32 {
                     let seen = [false; 81]
                     let n = group_at(g, b, a, mut seen)
                     let score = least(n, 5u32) * 10u32 + tier_of(g.items[a])
-                    if n >= 3u32 && score > best {
+                    // The same tiles make the same merge, whichever one is dragged. A merge
+                    // shown before comes last, and is then free.
+                    let lowest = 0
+                    while !seen[lowest] { lowest += 1 }
+                    let mark = lowest.to_u32() * 256u32 + g.items[a]
+                    let again = g.last_hint == mark
+                    if again && n >= 3u32 && best == 0u32 {
+                        best = 1u32
+                        from = a
+                        to = b
+                        shown = mark
+                    } else if !again && n >= 3u32 && score > best {
                         best = score
                         from = a
                         to = b
+                        shown = mark
                     }
                 }
             }
         }
     }
     if from == CELLS { return 0u32 }
+    if shown == g.last_hint {
+        emit(mut g, EV_HINT, from.to_u32(), to.to_u32(), 0u32)
+        return 1u32
+    }
     if g.hint_left == 0u32 {
         g.hint_left = HINT_FREE_MS
     } else {
         if g.diamonds < HINT_DIAMONDS { return 0u32 }
         g.diamonds -= HINT_DIAMONDS
     }
+    g.last_hint = shown
     emit(mut g, EV_HINT, from.to_u32(), to.to_u32(), best / 10u32)
     1u32
 }
@@ -821,6 +867,7 @@ pub fn Game.claim_day(mut g: Game, day: u32) -> u32 {
     let gems = if g.day_streak % 7u32 == 0u32 { DAILY_WEEK_DIAMONDS } else { 1u32 }
     g.coins = add_cap(g.coins, coins)
     emit(mut g, EV_DAILY, g.day_streak, coins, gems)
+    g.goal_sets = 0u32
     set_goals(mut g)
     // Day zero was a Thursday, so weeks start on Monday.
     if (day + 3u32) / 7u32 != g.week {
@@ -852,6 +899,11 @@ pub fn Game.next_island(mut g: Game) -> u32 {
     g.island += 1u32
     drop_flow(mut g)
     lay_island(mut g)
+    // Orders for the last island's native items would be stuck.
+    for i in 0..3 {
+        let f = family_of(g.orders[i])
+        if f > CHEST && f != native_of(g.island) { g.orders[i] = roll_order(mut g, i) }
+    }
     1u32
 }
 

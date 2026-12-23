@@ -39,7 +39,7 @@ pub const UPGRADE_MAX: u32 = 8
 
 // Two currencies. Coins come from play and buy play. Diamonds are scarce and buy convenience,
 // never anything play can't reach. They are the ones that could be sold one day.
-pub const DIAMONDS_LEVEL: u32 = 2
+pub const DIAMONDS_LEVEL: u32 = 1
 pub const DIAMONDS_ISLAND: u32 = 5
 /// First discovery of this tier or higher pays a diamond.
 pub const DIAMOND_TIER: u32 = 4
@@ -72,7 +72,7 @@ pub fn orb_light(tier: u32) -> u32 {
 
 // Islands. The budget is the light needed to clear one, shared out by depth.
 pub const FOG_BUDGET: u32 = 900
-pub const FOG_BUDGET_STEP: u32 = 350
+pub const FOG_BUDGET_STEP: u32 = 450
 pub const ISLANDS: u32 = 50
 pub const FOG_ITEM_PCT: u32 = 55
 pub const START_ITEMS: u32 = 6
@@ -101,13 +101,23 @@ pub const RIPE_MS: u32 = 60000
 
 pub const SATCHEL_START: u32 = 2
 pub const CHEST_TIERS: u32 = 4
+pub fn chest_coins(tier: u32) -> u32 { 40u32 * tier * tier }
+
+/// Each place has a family of its own, so new islands bring new finds.
+pub const NATIVE_TIERS: u32 = 6
+pub const NATIVE_PCT: u32 = 30
+/// Deep fog hides better items on later islands.
+pub fn buried_tier(depth: u32, island: u32, luck: u32) -> u32 {
+    let tier = 1u32 + luck % 2u32 + depth / 2u32 + island / 2u32
+    if tier > 5u32 { 5u32 } else { tier }
+}
 
 // Mosslings on a finished island retire to the sanctuary. They improve what the basket brings,
 // never how much.
 pub const SANCTUARY_SHARE: u32 = 4
 pub const SANCTUARY_MAX_PCT: u32 = 40
 
-// Daily goals
+// Goals. The first set each day pays diamonds. Later sets keep coming, for coins.
 pub const GOAL_DIAMONDS: u32 = 1
 pub fn goal_coins(level: u32) -> u32 { 40u32 + 20u32 * level }
 
@@ -116,11 +126,12 @@ pub const FESTIVAL_GIFTS: u32 = 8
 pub fn festival_need(gift: u32) -> u32 { 60u32 * (gift + 1u32) * (gift + 2u32) / 2u32 }
 pub fn festival_coins(gift: u32) -> u32 { 60u32 * (gift + 1u32) }
 
-pub fn seed_cost(level: u32) -> u32 { 20u32 + 15u32 * level }
+pub const SEED_COINS: u32 = 40
 pub fn xp_need(level: u32) -> u32 { 40u32 * level * level }
 pub fn order_coins(tier: u32) -> u32 { 3u32 * worth(tier) }
 pub fn order_xp(tier: u32) -> u32 { 5u32 * worth(tier) }
-pub fn upgrade_cost(owned: u32) -> u32 { 60u32 * (owned + 1u32) * (owned + 1u32) }
+/// Cheap at first, then steep, so coins still matter after ten hours.
+pub fn upgrade_cost(owned: u32) -> u32 { 25u32 * (owned + 1u32) * (owned + 2u32) * (owned + 2u32) / 2u32 }
 pub fn discovery_coins(tier: u32) -> u32 { tier * 5u32 }
 
 /// One quick order, one steady and one worth saving for. The last also brings a chest.
@@ -128,7 +139,7 @@ pub fn order_tier(slot: u64, level: u32, luck: u32) -> u32 {
     match slot {
         0 => 2u32 + luck % 2u32
         1 => 3u32 + (if level >= 6u32 { luck % 2u32 } else { 0u32 })
-        _ => if level >= 12u32 { 6u32 } else if level >= 6u32 { 5u32 } else { 4u32 }
+        _ => if level >= 16u32 { 6u32 } else if level >= 9u32 { 5u32 } else { 4u32 }
     }
 }
 

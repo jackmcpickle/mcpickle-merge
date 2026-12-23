@@ -90,6 +90,8 @@ export class Board {
   private items: (Mesh | null)[] = Array.from({ length: CELLS }, () => null)
   private shown = new Uint32Array(CELLS)
   private fogScale = new Float32Array(CELLS)
+  /** The most fog seen on each tile, to show how far it has thinned. */
+  private fogFull = new Uint32Array(CELLS)
   private fog: InstancedMesh
   private tiles: InstancedMesh
   private brambles: InstancedMesh
@@ -414,6 +416,7 @@ export class Board {
     const { items, fog } = view
     if (view.island !== this.island || !this.tiles.instanceColor) {
       this.island = view.island
+      this.fogFull.fill(0)
       this.world.show(view.island)
       const [a, b] = lookOf(view.island).tiles
       const ca = new Color(a)
@@ -437,8 +440,41 @@ export class Board {
         this.shown[i] = item
         if (item) this.items[i] = this.make(item, cellPos(i))
       }
-      if (fog[i]! > 0) this.fogScale[i] = 1
+      this.fogFull[i] = Math.max(this.fogFull[i]!, fog[i]!)
+      if (fog[i]! > 0) this.thin(i, 0.62 + 0.38 * (fog[i]! / this.fogFull[i]!))
       else if (this.fogScale[i]! > 0) this.fogScale[i] = 0
+    }
+  }
+
+  /** Fog shrinks as light soaks into it. */
+  private thin(cell: number, to: number) {
+    const from = this.fogScale[cell]!
+    if (from <= 0) this.fogScale[cell] = to
+    else if (from - to > 0.01)
+      this.tween(0.4, 0.35, p => {
+        if (this.fogScale[cell]! > 0) this.fogScale[cell] = from + (to - from) * ease(p)
+      })
+  }
+  /** Bursts sweep across a finished island. */
+  celebrate() {
+    for (let i = 0; i < 26; i++) {
+      const cell = Math.floor(Math.random() * CELLS)
+      this.tween(
+        0.01,
+        0.3 + i * 0.085,
+        () => {},
+        () => {
+          this.burst(cell, 10)
+          if (i % 3 === 0) this.shock(cell, 2)
+        },
+      )
+    }
+    for (const [i, mesh] of this.items.entries()) {
+      if (!mesh) continue
+      const at = cellPos(i)
+      this.tween(0.5, 0.4 + (i % W) * 0.08 + Math.floor(i / W) * 0.05, p => {
+        mesh.position.y = at.y + Math.sin(p * Math.PI) * 0.55
+      })
     }
   }
 
@@ -486,7 +522,10 @@ export class Board {
       turn.setFromAxisAngle(up, i * 2.4)
       this.fog.setMatrixAt(i, this.m.compose(spot.set(p.x + drift, -0.08, p.z), turn, size.setScalar(s * (1 + drift))))
       const b = this.thorns[i] ? 0.75 + this.thorns[i]! * 0.2 : 0
-      this.brambles.setMatrixAt(i, this.m.makeScale(b, b, b).setPosition(p.x, -0.08, p.z))
+      this.brambles.setMatrixAt(
+        i,
+        this.m.makeScale(b, b, b).setPosition(p.x, this.fogScale[i]! > 0 ? 0.12 : -0.08, p.z),
+      )
       const mesh = this.items[i]
       const item = this.shown[i]!
       const kind = familyOf(item)
