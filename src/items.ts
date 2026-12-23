@@ -55,6 +55,7 @@ const NAMES: readonly (readonly string[])[] = [
   ['Honey drop', 'Bumblebee', 'Honeycomb', 'Honey jar', 'Beehive', 'Bee palace'],
 ]
 export const itemOf = (family: number, tier: number) => family * 16 + tier
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 export const itemName = (item: number) => NAMES[item >> 4]?.[(item & 15) - 1] ?? 'Unknown'
 export const FAMILIES = Object.values(FAMILY)
 export const tiersOf = (family: number) =>

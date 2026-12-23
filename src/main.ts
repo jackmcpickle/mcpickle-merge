@@ -24,6 +24,7 @@ import {
   islandName,
   itemName,
   itemOf,
+  plural,
   tiersOf,
 } from './items.ts'
 import { placeIcons } from './icons.ts'
@@ -87,7 +88,7 @@ function run(game: Game, firstStep: number) {
     const at = board.screen(cell)
     el.className = 'float'
     el.textContent = words
-    el.style.left = `${at.x}px`
+    el.style.left = `${Math.max(52, Math.min(innerWidth - 52, at.x))}px`
     el.style.top = `${at.y}px`
     el.style.fontSize = `${15 + Math.min(10, heat) * 1.3}px`
     el.style.animationDelay = `${delay}s`
@@ -125,8 +126,6 @@ function run(game: Game, firstStep: number) {
         toast(`Goal done: +${e.coins} coins${e.diamonds ? `, +${e.diamonds} diamond` : ''}`, true)
         fanfare()
       } else if (e.kind === 'festival') toast(`Festival gift ${e.gift} of 8!`, true)
-      else if (e.kind === 'gift')
-        toast(e.chests === 1 ? 'A chest is in your basket' : `${e.chests} chests are in your basket`)
       else if (e.kind === 'opened') float(e.cell, `+${e.coins} coins`, 0, 6)
       else if (e.kind === 'island') {
         finale(e.stars, e.taps)
@@ -140,10 +139,15 @@ function run(game: Game, firstStep: number) {
   /** Shows what the engine just did. */
   const settle = () => {
     const events = game.events()
+    const wasDawn = view.dawn
     board.play(events)
     view = game.view()
     board.sync(view)
     announce(events)
+    if (view.dawn && !wasDawn) {
+      toast('Dawn is breaking! Light counts triple', true)
+      fanfare()
+    }
     select(-1)
     draw()
     save()
@@ -175,8 +179,8 @@ function run(game: Game, firstStep: number) {
   }
   const row = (title: string, note: string, action = '', art = '') =>
     `<div class="row">${art}<div><b>${title}</b>${note ? `<p>${note}</p>` : ''}</div>${action}</div>`
-  const buy = (n: number, label: string, enabled = true) =>
-    `<button class="buy" data-n="${n}" ${enabled ? '' : 'disabled'}>${label}</button>`
+  const buy = (n: number, label: string, enabled = true, tone = '') =>
+    `<button class="buy ${tone}" data-n="${n}" ${enabled ? '' : 'disabled'}>${label}</button>`
   const meter = (have: number, need: number) =>
     `<div class="meter"><i style="width:${Math.min(100, (have / need) * 100)}%"></i></div>`
   const locked = (f: number) => (UNLOCK_LEVEL[f] ?? 1) > view.level
@@ -265,7 +269,7 @@ function run(game: Game, firstStep: number) {
 
   const about = () =>
     open(`<h2>${islandName(view.island)}</h2><p>Island ${view.island}. You have ${view.stars} stars, and each one adds 1% light to every merge.</p>
-      ${row('Clear the island', `${view.fogTiles} foggy tiles left`)}
+      ${row('Clear the island', `${plural(view.fogTiles, 'foggy tile')} left`)}
       ${row(`Use ${view.starTaps} Wellspring draws or fewer`, `${view.taps} so far`)}
       ${row('Reach a Flow streak of 6', `Best here: ${view.islandStreak}`)}
       ${row('Sanctuary', view.sanctuary ? `Power ${view.sanctuary}. Your retired mosslings improve what the basket brings.` : 'Mosslings you leave on a finished island retire here and improve your basket.')}`)
@@ -275,7 +279,7 @@ function run(game: Game, firstStep: number) {
       `<h2>Settings</h2>
       ${row('Calm mode', 'Your Flow streak lasts for a few moves instead of a few seconds.', buy(0, view.calm ? 'Turn off' : 'Turn on'))}
       ${row('Sound', '', buy(1, sound.on ? 'Turn off' : 'Turn on'))}
-      ${row('Start over', 'Erases this game for good.', buy(2, 'Erase'))}
+      ${row('Start over', 'Erases this game for good.', buy(2, 'Erase', true, 'danger'))}
       <h3>How to play</h3><p>Drag an item next to two matching ones, or drop it on a match. Merges make light, and light clears fog. Items in fog can't move, but they can join a merge. Brambles clear when you merge beside them. Drop items on the satchel to keep them for the next island.</p>`,
       () =>
         onBuy(n => {
@@ -286,7 +290,7 @@ function run(game: Game, firstStep: number) {
           }
           if (n === 2) {
             open(
-              `<h2>Erase this game?</h2><p>Your islands, coins, diamonds and recipes will be gone.</p>${buy(0, 'Erase and start over')}`,
+              `<h2>Erase this game?</h2><p>Your islands, coins, diamonds and recipes will be gone.</p>${buy(0, 'Erase and start over', true, 'danger')}`,
               () =>
                 onBuy(() => {
                   erased = true
@@ -310,15 +314,19 @@ function run(game: Game, firstStep: number) {
       () => {
         if (view.island === done && !dialog.open) islandDone(stars, taps)
       },
-      CALM_UI ? 600 : 2600,
+      CALM_UI ? 600 : 3400,
     )
   }
   const islandDone = (stars: number, taps: number) => {
+    const packed = [...view.satchel].filter(Boolean)
+    const friends = view.items.filter(i => familyOf(i) === FAMILY.creature && tierOf(i) > 2).length
     const wins = [true, taps <= view.starTaps, view.islandStreak >= 6]
     open(
       `<h2>${islandName(view.island)} is clear!</h2><p>${wins.map((w, i) => `<span class="star ${w ? 'won' : ''}" style="animation-delay:${0.25 + i * 0.4}s">★</span>`).join('')}</p>
       <p>${stars} of 3 stars, 5 diamonds and a chest. Next: ${islandName(view.island + 1)}, where the fog is thicker.</p>
-      <p>Items stay behind, except what is in your satchel. Mosslings left here retire to the sanctuary.</p>${buy(0, 'Set sail')} ${buy(1, 'Stay a little')}`,
+      <h3>Coming with you</h3>${packed.length ? `<p class="packed">${packed.map(i => picture(i)).join('')}</p>` : '<p>Your satchel is empty. Everything else is left behind, so stay a little if you want to pack something.</p>'}
+      ${friends ? `<p>${plural(friends, 'mossling')} will retire to the sanctuary and improve your basket.</p>` : ''}
+      <div class="choices">${buy(0, 'Set sail')}${buy(1, 'Stay a little', true, 'quiet')}</div>`,
       () =>
         onBuy(n => {
           dialog.close()
@@ -357,7 +365,12 @@ function run(game: Game, firstStep: number) {
     text('book-count', `${everything.filter(i => view.found(i)).length}/${everything.length}`)
     text('shop-note', UPGRADES.some((_, k) => canUpgrade(k)) ? 'Ready' : '')
     text('goals-count', `${view.goals.filter(g => g.need && g.have >= g.need).length}/3`)
-    text('fog-left', view.fogTiles ? `${islandName(view.island)}: ${view.fogTiles} foggy` : 'Island clear. Set sail')
+    text(
+      'fog-left',
+      view.fogTiles
+        ? `${view.dawn ? 'Dawn' : islandName(view.island)}: ${view.fogTiles} foggy`
+        : 'Island clear. Set sail',
+    )
     $('flow').hidden = view.streak < 1
     document.body.style.setProperty('--heat', String(Math.min(1, Math.max(0, view.streak - 1) / 8)))
     if (view.streak) {
@@ -506,6 +519,10 @@ function run(game: Game, firstStep: number) {
     if (family === FAMILY.chest) return () => game.openChest(cell)
     return null
   }
+  const releaseLabel = (cell: number) => {
+    const n = game.orbReach(cell)
+    return n ? `Release: clears ${plural(n, 'tile')}` : 'Release light'
+  }
   let selected = -1
   const select = (cell: number) => {
     selected = cell
@@ -516,7 +533,7 @@ function run(game: Game, firstStep: number) {
     const foggy = view.fog[cell]! > 0
     const at = board.screen(cell)
     const label =
-      familyOf(item) === FAMILY.orb ? 'Release light' : familyOf(item) === FAMILY.chest ? 'Open' : 'Pick orb'
+      familyOf(item) === FAMILY.orb ? releaseLabel(cell) : familyOf(item) === FAMILY.chest ? 'Open' : 'Pick orb'
     info.innerHTML = thorny
       ? `<span>Bramble: ${foggy ? 'clear the fog, then ' : ''}merge beside it</span>`
       : `<span>${itemName(item)}${foggy ? ' (in fog)' : ''}</span>${use(cell) ? `<button data-do="use">${label}</button>` : ''}${foggy ? '' : `<button data-do="sell">Sell ${3 ** (tierOf(item) - 1)}</button>`}`

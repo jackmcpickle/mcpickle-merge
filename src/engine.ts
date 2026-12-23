@@ -42,6 +42,7 @@ const OP = {
   open: 16,
   store: 17,
   unpack: 18,
+  reach: 19,
 } as const
 
 export type GameEvent =
@@ -208,6 +209,10 @@ export class Game {
   }
   orb(cell: number) {
     return this.engine.act(this.h, OP.orb, cell)
+  }
+  /** How many foggy tiles this orb would clear now. Changes nothing. */
+  orbReach(cell: number) {
+    return Math.max(0, this.engine.act(this.h, OP.reach, cell) - 1)
   }
   sell(cell: number) {
     return this.engine.act(this.h, OP.sell, cell)
@@ -381,6 +386,10 @@ export class View {
   }
   get goalSets() {
     return this.at(235)
+  }
+  /** Whether the last few tiles are left, when light counts for more. */
+  get dawn() {
+    return this.at(237) === 1
   }
   /** The family found only on this island, or 0. */
   get native() {

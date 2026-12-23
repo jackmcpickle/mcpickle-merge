@@ -375,7 +375,8 @@ fn clear_fog(mut g: Game, cell: u64) {
 }
 
 /// Light flows to the nearest foggy tile first and spills over to the next.
-fn shine(mut g: Game, from: u64, amount: u32, orb: u32) {
+fn shine(mut g: Game, from: u64, light: u32, orb: u32) {
+    let amount = brighten(g, light)
     emit(mut g, EV_LIGHT, from.to_u32(), amount, orb)
     let left = amount
     while left > 0u32 {
@@ -392,6 +393,29 @@ fn shine(mut g: Game, from: u64, amount: u32, orb: u32) {
             left = 0u32
         }
     }
+}
+
+pub fn is_dawn(g: Game) -> bool { fog_tiles(g) > 0u32 && fog_tiles(g) <= DAWN_TILES }
+fn brighten(g: Game, light: u32) -> u32 { if is_dawn(g) { light * DAWN_TIMES } else { light } }
+
+/// One more than the foggy tiles this orb would clear, or 0 when it can't be used. Changes nothing.
+pub fn Game.orb_reach(g: Game, cell: u64) -> u32 {
+    if cell >= CELLS || !loose(g, cell) || family_of(g.items[cell]) != ORB { return 0u32 }
+    let left = brighten(g, orb_light(tier_of(g.items[cell])))
+    let fog = [0u32; 81]
+    for i in 0..CELLS { fog[i] = g.fog[i] }
+    let n: u32 = 1
+    while true {
+        let best = CELLS
+        for i in 0..CELLS {
+            if fog[i] > 0u32 && (best == CELLS || dist2(i, cell) < dist2(best, cell)) { best = i }
+        }
+        if best == CELLS || fog[best] > left { return n }
+        left -= fog[best]
+        fog[best] = 0u32
+        n += 1u32
+    }
+    n
 }
 
 fn open_tile(g: Game, i: u64) -> bool { g.items[i] == 0u32 && g.fog[i] == 0u32 && g.thorns[i] == 0u32 }
@@ -904,6 +928,9 @@ pub fn Game.next_island(mut g: Game) -> u32 {
         let f = family_of(g.orders[i])
         if f > CHEST && f != native_of(g.island) { g.orders[i] = roll_order(mut g, i) }
     }
+    // Someone here always wants what grows here.
+    let native = native_of(g.island)
+    if native > 0u32 { g.orders[1] = item_of(native, order_tier(1, g.level, 0u32)) }
     1u32
 }
 

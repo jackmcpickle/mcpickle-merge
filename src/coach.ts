@@ -2,7 +2,7 @@ import type { GameEvent, View } from './engine.ts'
 
 /** Teaches one idea at a time. A step ends when the player has done the thing. */
 export const COACH: readonly { text: string; done: (e: GameEvent, v: View) => boolean }[] = [
-  { text: 'Drag the lone seed next to the other two.', done: e => e.kind === 'merged' },
+  { text: 'Drag the lone seed until the ring sits beside the other two.', done: e => e.kind === 'merged' },
   { text: 'Hold the Wellspring to draw new items.', done: (e, v) => e.kind === 'spawned' && v.charges <= 35 },
   { text: 'Merge twice in a row before the Flow bar runs out.', done: e => e.kind === 'flow' && e.streak >= 2 },
   { text: 'Merges make light, and light burns off fog. Clear a foggy tile.', done: e => e.kind === 'cleared' },

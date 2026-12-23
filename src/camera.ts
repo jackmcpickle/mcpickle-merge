@@ -11,7 +11,7 @@ export function frameBoard(camera: PerspectiveCamera, width: number, height: num
   const tall = camera.aspect < 0.8
   const distance = Math.max((tall ? 4.95 : 5.1) / (half * camera.aspect), 6.9 / half)
   camera.position.set(0, distance * (tall ? 0.9 : 0.8), distance * (tall ? 0.436 : 0.6))
-  camera.lookAt(0, 0, tall ? 0.6 : 0.35)
+  camera.lookAt(0, 0, tall ? 0.05 : 0.35)
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
   return distance

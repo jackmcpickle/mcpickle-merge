@@ -320,3 +320,26 @@ test "an item taken from the satchel lands where it is dropped" {
     assert g.unpack(0, 2) == 1u32
     assert g.items[2] == 18u32
 }
+
+test "an orb clears exactly what its preview says, at dawn too" {
+    let g = blank()
+    for i in 0..30 { g.fog[i] = 20u32 }
+    g.items[40] = item_of(ORB, 4u32)
+    let early = g.orb_reach(40)
+    assert early == 10u32
+    let before = fog_tiles(g)
+    assert g.use_orb(40) == 1u32
+    assert before - fog_tiles(g) == early - 1u32
+    for i in 4..81 { g.fog[i] = 0u32 }
+    assert is_dawn(g)
+    g.items[40] = item_of(ORB, 2u32)
+    // 12 light alone would not clear a tile of 20.
+    assert g.orb_reach(40) == 2u32
+}
+
+test "a new place asks for its own family" {
+    let g = blank()
+    g.fog[80] = 0u32
+    assert g.next_island() == 1u32
+    assert family_of(g.orders[1]) == native_of(2u32)
+}

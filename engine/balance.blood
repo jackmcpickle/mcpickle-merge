@@ -78,6 +78,9 @@ pub const FOG_ITEM_PCT: u32 = 55
 pub const START_ITEMS: u32 = 6
 
 pub fn fog_budget(island: u32) -> u32 { FOG_BUDGET + FOG_BUDGET_STEP * (island - 1u32) }
+/// Dawn: once this few foggy tiles are left, all light counts for more, so an island ends on a high.
+pub const DAWN_TILES: u32 = 8
+pub const DAWN_TIMES: u32 = 3
 /// Deep fog is much thicker than the edge.
 pub fn fog_weight(depth: u32) -> u32 { depth * (depth + 1u32) / 2u32 }
 

@@ -56,17 +56,12 @@ function orb(t: number, k: Kit) {
   const core = [0xffd75e, 0xffc63a, 0xffb21f, 0xffa31a, 0xff9612, 0xff8420, 0xd9d6ff, 0xffd84a][t - 1]!
   const r = 0.09 + t * 0.026
   if (t === 1) {
-    // Spark: a four-pointed star
-    for (const [i, [x, y]] of (
-      [
-        [0, 1],
-        [1, 0],
-        [0, -1],
-        [-1, 0],
-      ] as const
-    ).entries())
-      k.cone(core, 0.2, 0.06, { at: [x * 0.1, 0.24 + y * 0.1, 0], turn: [0, 0, (-i * Math.PI) / 2] })
-    return k.ball(0xfff3b8, { at: [0, 0.24, 0], size: 0.075 })
+    // Spark: a star with a point each way, so it reads from any side
+    around(4, 0.1, (x, z, a) => k.cone(core, 0.2, 0.06, { at: [x, 0.24, z], turn: [0, -a, -Math.PI / 2] }))
+    return k
+      .cone(core, 0.22, 0.06, { at: [0, 0.35, 0] })
+      .cone(core, 0.22, 0.06, { at: [0, 0.13, 0], turn: [Math.PI, 0, 0] })
+      .ball(0xfff3b8, { at: [0, 0.24, 0], size: 0.085 })
   }
   if (t === 2)
     // Candle
@@ -150,6 +145,11 @@ function creature(t: number, k: Kit) {
         { at: v(x * 0.33, 0.28, -0.12), size: v(0.14, 0.08, 0.03), turn: [0, x * 0.4, -x * 0.2] },
       )
   }
+  // A hatchling still sits in its shell.
+  if (t === 3) {
+    k.ball(CREAM, { at: v(0, 0.17, 0), size: v(0.34, 0.2, 0.33) })
+    around(9, 0.29, (x, z) => k.cone(CREAM, 0.15 * s, 0.09 * s, { at: v(x, 0.32, z) }))
+  }
   k.ball(SKIN, { at: v(0.08, 0.1, -0.27), size: v(0.08, 0.07, 0.17) })
   if (t >= 4)
     k.ball(LEAF, { at: v(0, 0.83, 0), size: v(0.11, 0.05, 0.1) }).ball(LEAF, {
@@ -184,7 +184,10 @@ function stone(t: number, k: Kit) {
         size: [0.29 - i * 0.055, 0.105, 0.25 - i * 0.045],
         turn: [0, i, 0],
       })
-    if (t === 4) k.ball(MOSS, { at: [0.14, 0.17, 0.12], size: [0.1, 0.04, 0.08] })
+    if (t === 4)
+      k.ball(MOSS, { at: [0.1, 0.2, 0.1], size: [0.2, 0.05, 0.16] })
+        .stem(BARK, 0.24, 0.02, { at: [0, 0.68, 0] })
+        .box(0xd9553f, [0.2, 0.12, 0.02], { at: [0.1, 0.86, 0] })
     return k
   }
   if (t === 5)
@@ -357,7 +360,7 @@ const faceted = rim(
 const misted = new Map(
   [matte, smooth, glowing, faceted].map(m => {
     const twin = m.clone()
-    twin.color.set(0x93a4bd)
+    twin.color.set(0xbcc8d8)
     twin.emissive.set(0x8fa3bf)
     twin.emissiveIntensity = 0.22
     return [m, twin] as const

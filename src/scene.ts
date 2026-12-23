@@ -457,7 +457,7 @@ export class Board {
   }
   /** Bursts sweep across a finished island. */
   celebrate() {
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 34; i++) {
       const cell = Math.floor(Math.random() * CELLS)
       this.tween(
         0.01,

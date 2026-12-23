@@ -56,6 +56,7 @@ pub fn Game.write(g: Game, mut out: [u32]) -> bool {
     out[235] = g.goal_sets
     out[236] = native_of(g.island)
     for i in 0..6 { out[402 + i] = g.found[6 + i] }
+    out[237] = if is_dawn(g) { 1u32 } else { 0u32 }
     out[238] = satchel_slots(g)
     out[239] = layout_of(g.island)
     for i in 0..6 { out[220 + i] = g.satchel[i] }

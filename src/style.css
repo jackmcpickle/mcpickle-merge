@@ -154,8 +154,8 @@ small {
 .skip {
   display: block;
   width: 100%;
-  min-height: 30px;
-  margin-top: 5px;
+  min-height: 34px;
+  margin-top: 8px;
   padding: 0;
   border-radius: 10px;
   background: #fff8eacc;
@@ -166,8 +166,10 @@ small {
   position: fixed;
   top: calc(max(10px, env(safe-area-inset-top)) + 58px);
   right: 10px;
-  width: 118px;
-  padding: 7px 12px 10px;
+  width: 122px;
+  font-size: 14px;
+  white-space: nowrap;
+  padding: 7px 10px 10px;
   border-radius: 14px;
   background: var(--ink);
   color: var(--paper);
@@ -388,7 +390,7 @@ small {
   border-radius: 16px;
   background: var(--paper);
   box-shadow: 0 3px 0 var(--edge);
-  font-size: clamp(11.5px, 3.1vw, 15px);
+  font-size: clamp(11px, 2.9vw, 15px);
   font-weight: 600;
 }
 #actions button:active:not(:disabled) {
@@ -519,6 +521,36 @@ dialog p {
   }
 }
 
+#dialog .danger {
+  background: var(--berry);
+}
+#dialog .quiet {
+  background: #26313a1a;
+  color: var(--ink);
+}
+.choices {
+  display: flex;
+  gap: 8px;
+}
+.choices .buy:first-child {
+  flex: 1;
+  font-size: 18px;
+  font-weight: 700;
+}
+.packed img {
+  width: 56px;
+  height: 56px;
+}
+/* Narrow screens have a free strip of beach under the board. One message fits there. */
+@media (max-width: 899px) {
+  #toasts {
+    top: auto;
+    bottom: calc(146px + env(safe-area-inset-bottom));
+  }
+  .toast:not(:last-child) {
+    display: none;
+  }
+}
 @media (max-width: 480px) {
   .pill {
     padding: 0 10px;
@@ -540,7 +572,7 @@ body::after {
   inset: 0;
   pointer-events: none;
   opacity: var(--heat, 0);
-  box-shadow: inset 0 0 90px 24px #ffb02ebf;
+  box-shadow: inset 0 0 60px 10px #ffb02e99;
   transition: opacity 0.4s;
 }
 #actions svg {
