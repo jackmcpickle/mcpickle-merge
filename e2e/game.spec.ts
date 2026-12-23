@@ -5,7 +5,7 @@ import { Engine } from '../src/engine.ts'
 
 /** Reloads into a game with these save words changed. */
 async function playFrom(page: Page, change: (words: Uint32Array) => void) {
-  const engine = await Engine.load(readFileSync('public/engine.wasm'))
+  const engine = await Engine.load(readFileSync('dist/engine.wasm'))
   const words = Uint32Array.from(engine.start(5).view().words)
   change(words)
   const save = JSON.stringify({ at: Date.now(), sound: false, coach: 99, words: [...words] })
@@ -52,6 +52,8 @@ test('the Wellspring spends a charge and dialogs open', async ({ page }) => {
 })
 
 test('dragging an item onto a match merges it', async ({ page }) => {
+  // In calm mode the Flow streak waits for the player, so a slow machine can't miss it.
+  await playFrom(page, w => (w[11] = 1))
   const at = (cell: number) => tileAt(page, cell)
   await page.mouse.move(...at(51))
   await page.mouse.down()
@@ -67,6 +69,7 @@ test('a satchel item can be dragged onto the island and merge there', async ({ p
   await playFrom(page, w => {
     w[38 + 51] = 0
     w[220] = 17
+    w[11] = 1
   })
   const slot = (await page.locator('#satchel button').first().boundingBox())!
   await page.mouse.move(slot.x + 20, slot.y + 20)

@@ -284,6 +284,10 @@ export class World {
     this.scene.add(land)
   }
 
+  dropShadows() {
+    this.sun.castShadow = false
+  }
+
   frame(time: number, dt: number) {
     this.sea.uniforms.time!.value = time
     for (const c of this.clouds) {

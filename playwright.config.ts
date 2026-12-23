@@ -10,6 +10,9 @@ export default defineConfig({
   fullyParallel: true,
   testDir: 'e2e',
   forbidOnly: !!process.env.CI,
+  // Drawing 3D in software takes seconds a step, so wait longer there. The checks are the same.
+  timeout: process.env.CI ? 90_000 : 30_000,
+  expect: { timeout: process.env.CI ? 20_000 : 5_000 },
   retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: 'http://127.0.0.1:4178',

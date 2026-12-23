@@ -123,6 +123,8 @@ export class Board {
   private facing = new Quaternion()
   private waves: Mesh[] = []
   private kick = 0
+  private slowFrames = 0
+  private detail = 2
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false })
@@ -499,7 +501,19 @@ export class Board {
     else if (kind === FAMILY.orb) mesh.rotation.y = t * 0.5
   }
 
+  /** Slow devices get fewer pixels, then no shadows. One slow frame alone changes nothing. */
+  private keepPace(dt: number) {
+    this.slowFrames = dt > 0.045 ? this.slowFrames + 1 : 0
+    if (this.slowFrames < 10 || this.detail === 0) return
+    this.slowFrames = 0
+    this.detail--
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.detail ? 1 : 0.6))
+    if (this.detail === 0) this.world.dropShadows()
+    this.resize()
+  }
+
   frame(dt: number, held: number) {
+    this.keepPace(dt)
     this.time += dt
     const live = this.tweens
     this.tweens = []
