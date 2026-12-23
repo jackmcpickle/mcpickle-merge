@@ -1,0 +1,99 @@
+/// One flat word layout serves as both the save file and the view the UI reads.
+/// `src/engine.ts` mirrors these offsets.
+namespace driftlight
+
+pub const SAVE_VERSION: u32 = 1
+pub const SAVE_WORDS: u64 = 208
+
+/// 0 version, 1..=16 scalars, 17..=19 orders, 20..=22 upgrades, 23..=28 found,
+/// 30..=34 derived values for the UI (ignored on load), 38 items, 119 fog,
+/// 200..=205 economy, 206 seed price (ignored on load).
+pub fn Game.write(g: Game, mut out: [u32]) -> bool {
+    if out.len() < SAVE_WORDS { return false }
+    for i in 0..SAVE_WORDS { out[i] = 0u32 }
+    out[0] = SAVE_VERSION
+    out[1] = (g.rng & 0xffffffff).to_u32()
+    out[2] = (g.rng >> 32).to_u32()
+    out[3] = g.island
+    out[4] = g.level
+    out[5] = g.xp
+    out[6] = g.coins
+    out[7] = g.charges
+    out[8] = g.regen
+    out[9] = g.basket
+    out[10] = g.work
+    out[11] = if g.calm { 1u32 } else { 0u32 }
+    out[12] = g.streak
+    out[13] = g.flow_left
+    out[14] = g.best_streak
+    out[15] = g.skip_left
+    for i in 0..3 {
+        out[17 + i] = g.orders[i]
+        out[20 + i] = g.upgrades[i]
+    }
+    for i in 0..6 { out[23 + i] = g.found[i] }
+    out[200] = g.diamonds
+    out[201] = g.seed_family
+    out[202] = g.seed_left
+    out[203] = g.hint_left
+    out[204] = g.last_day
+    out[205] = g.day_streak
+    out[206] = seed_cost(g.level)
+    
+    out[30] = xp_need(g.level)
+    out[31] = well_cap(g)
+    out[32] = regen_ms(g)
+    out[33] = flow_window(g)
+    out[34] = multiplier(g)
+    for i in 0..CELLS {
+        out[38 + i] = g.items[i]
+        out[119 + i] = g.fog[i]
+    }
+    true
+}
+
+/// Refuses anything the rules could not have produced, so a damaged save can't trap later.
+pub fn Game.read(from: [u32]) -> Option<Game> {
+    if from.len() < SAVE_WORDS || from[0] != SAVE_VERSION { return .None }
+    let g = Game.start(1u32)
+    g.event_len = 0
+    g.rng = from[1].to_u64() | (from[2].to_u64() << 32)
+    g.island = from[3]
+    g.level = from[4]
+    g.xp = from[5]
+    g.coins = from[6]
+    g.charges = from[7]
+    g.regen = from[8]
+    g.basket = from[9]
+    g.work = from[10]
+    g.calm = from[11] == 1u32
+    g.streak = from[12]
+    g.flow_left = from[13]
+    g.best_streak = from[14]
+    g.skip_left = from[15]
+    g.diamonds = from[200]
+    g.seed_family = from[201]
+    g.seed_left = from[202]
+    g.hint_left = from[203]
+    g.last_day = from[204]
+    g.day_streak = from[205]
+    if g.diamonds > 2000000000u32 || g.day_streak > 9999u32 || g.seed_left > SEED_DRAWS { return .None }
+    if g.seed_family > FAMILIES || (g.seed_left > 0u32 && g.seed_family == 0u32) { return .None }
+    if g.rng == 0 || g.island < 1u32 || g.island > 50u32 { return .None }
+    if g.level < 1u32 || g.level > 99u32 || g.basket > BASKET_CAP { return .None }
+    if g.xp > 2000000000u32 || g.coins > 2000000000u32 || g.charges > 2000000000u32 { return .None }
+    if g.streak > 9999u32 || from[11] > 1u32 { return .None }
+    for i in 0..3 {
+        g.orders[i] = from[17 + i]
+        g.upgrades[i] = from[20 + i]
+        if !valid_item(g.orders[i]) || g.upgrades[i] > UPGRADE_MAX { return .None }
+    }
+    for i in 0..6 { g.found[i] = from[23 + i] }
+    for i in 0..CELLS {
+        g.items[i] = from[38 + i]
+        g.fog[i] = from[119 + i]
+        if g.items[i] != 0u32 && !valid_item(g.items[i]) { return .None }
+        if g.fog[i] > 1000000u32 { return .None }
+    }
+    .Some(g)
+}

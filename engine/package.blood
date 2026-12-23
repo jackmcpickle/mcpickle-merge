@@ -1,0 +1,6 @@
+Package {
+    name: "driftlight"
+    src: "."
+    caps: []
+    ffi: Ffi { symbols: ["dl_*"] }
+}

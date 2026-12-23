@@ -1,0 +1,15 @@
+pre-commit:
+  parallel: true
+  jobs:
+    - name: format
+      glob: '*.{ts,json,css,html,yml,yaml,md}'
+      run: pnpm exec oxfmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+    - name: lint
+      glob: '*.ts'
+      run: pnpm exec oxlint {staged_files}
+    - name: secrets
+      run: mise x -- gitleaks git --staged --no-banner
+commit-msg:
+  jobs:
+    - run: pnpm exec commitlint --edit {1}

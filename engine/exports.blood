@@ -1,0 +1,69 @@
+/// The WebAssembly boundary. A game lives behind an opaque handle; 0 is never a game.
+namespace driftlight
+
+@export("dl_new")
+pub fn dl_new(seed: u32) -> u64 { std.hot.box_new<Game>(Game.start(seed)) }
+
+@export("dl_load")
+pub fn dl_load(from: [u32]) -> u64 {
+    match Game.read(from) {
+        .Some(g) => std.hot.box_new<Game>(g)
+        .None => 0
+    }
+}
+
+@export("dl_free")
+pub fn dl_free(handle: u64) -> bool { std.hot.try_box_drop<Game>(handle) }
+
+@export("dl_act")
+pub fn dl_act(handle: u64, op: u32, a: u32, b: u32) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0u32 }
+    let x = a.to_u64()
+    let done = match op {
+        1 => g.shift(x, b.to_u64())
+        2 => g.tap_well()
+        3 => g.tap_basket()
+        4 => g.use_orb(x)
+        5 => g.sell(x)
+        6 => g.deliver(x)
+        7 => g.skip_order(x)
+        8 => g.upgrade(x)
+        9 => g.set_calm(a == 1u32)
+        10 => g.next_island()
+        11 => g.sow(x)
+        12 => g.hint()
+        13 => g.refill()
+        14 => g.claim_day(a)
+        _ => 0u32
+    }
+    std.hot.box_put<Game>(handle, move g)
+    done
+}
+
+@export("dl_tick")
+pub fn dl_tick(handle: u64, ms: u32) -> bool {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return false }
+    g.tick(ms)
+    std.hot.box_put<Game>(handle, move g)
+    true
+}
+
+@export("dl_snapshot")
+pub fn dl_snapshot(handle: u64, mut out: [u32]) -> bool {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return false }
+    let ok = g.write(mut out)
+    std.hot.box_put<Game>(handle, move g)
+    ok
+}
+
+/// Copies pending events and clears them. Returns the word count.
+@export("dl_events")
+pub fn dl_events(handle: u64, mut out: [u32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0u32 }
+    let n = g.event_len
+    if n > out.len() { n = out.len() }
+    for i in 0..n { out[i] = g.events[i] }
+    g.event_len = 0
+    std.hot.box_put<Game>(handle, move g)
+    n.to_u32()
+}

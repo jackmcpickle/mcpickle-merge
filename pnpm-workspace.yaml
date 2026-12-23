@@ -1,0 +1,5 @@
+# Wait a few days before taking a new release, and never run install scripts by default.
+minimumReleaseAge: 4320
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+strictDepBuilds: true

@@ -1,0 +1,39 @@
+{
+  "name": "mcpickle-merge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "engine": "sh scripts/build-engine.sh",
+    "balance": "node scripts/balance.ts",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "lint": "oxlint --type-aware",
+    "typecheck": "tsc --noEmit",
+    "knip": "knip",
+    "test": "vitest run",
+    "test:engine": "cd engine && ${BLOOD:-$HOME/.blood/bin/blood} test .",
+    "test:e2e": "playwright test",
+    "build": "vite build",
+    "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm knip",
+    "prepare": "lefthook install || true"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/three": "0.187.0",
+    "knip": "6.56.2",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  },
+  "packageManager": "pnpm@12.30.1"
+}

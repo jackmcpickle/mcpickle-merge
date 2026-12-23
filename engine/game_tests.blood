@@ -1,0 +1,200 @@
+namespace driftlight
+
+fn blank() -> Game {
+    let g = Game.start(7u32)
+    for i in 0..CELLS { g.items[i] = 0u32; g.fog[i] = 0u32 }
+    g.fog[80] = 500u32
+    g
+}
+fn count(g: Game, item: u32) -> u32 {
+    let n: u32 = 0
+    for i in 0..CELLS { if g.items[i] == item { n += 1u32 } }
+    n
+}
+
+test "the first merge is one drag away" {
+    let g = Game.start(3u32)
+    assert g.shift(51, 41) == 2u32
+    assert g.items[41] == item_of(FLOWER, 2u32)
+}
+
+test "group sizes give the promised results" {
+    assert products(3u32) == 1u32 && leftovers(3u32) == 0u32
+    assert products(4u32) == 1u32 && leftovers(4u32) == 1u32
+    assert products(5u32) == 2u32 && leftovers(5u32) == 0u32
+    assert products(7u32) == 2u32 && leftovers(7u32) == 2u32
+    assert products(8u32) == 3u32 && leftovers(8u32) == 0u32
+}
+
+test "five make two" {
+    let g = blank()
+    for i in 0..4 { g.items[i] = 17u32 }
+    g.items[20] = 17u32
+    assert g.shift(20, 4) == 2u32
+    assert count(g, 17u32) == 0u32
+    assert count(g, 18u32) >= 2u32
+    assert g.streak == 2u32
+}
+
+test "a merge can cascade" {
+    let g = blank()
+    g.items[0] = 17u32; g.items[1] = 17u32; g.items[30] = 17u32
+    g.items[3] = 18u32; g.items[4] = 18u32
+    assert g.shift(30, 2) == 3u32
+    assert g.items[2] == 19u32
+}
+
+test "foggy items join a merge and lose their fog" {
+    let g = blank()
+    g.items[0] = 17u32; g.fog[0] = 999u32
+    g.items[1] = 17u32; g.items[30] = 17u32
+    assert g.shift(0, 9) == 0u32
+    assert g.shift(30, 2) == 2u32
+    assert g.fog[0] == 0u32
+}
+
+test "flow lapses without costing anything else" {
+    let g = blank()
+    g.items[0] = 17u32; g.items[1] = 17u32; g.items[30] = 17u32
+    let _ = g.shift(30, 2)
+    let xp = g.xp
+    let coins = g.coins
+    g.tick(FLOW_START_MS)
+    assert g.streak == 0u32
+    assert g.xp == xp && g.coins == coins
+}
+
+test "calm flow ignores time and counts moves" {
+    let g = blank()
+    let _ = g.set_calm(true)
+    g.items[0] = 17u32; g.items[1] = 17u32; g.items[30] = 17u32
+    let _ = g.shift(30, 2)
+    g.tick(600000u32)
+    assert g.streak == 1u32
+    for _ in 0..CALM_MOVES.to_u64() { let _ = g.tap_well() }
+    assert g.streak == 0u32
+}
+
+test "a long absence fills the caps and no more" {
+    let g = blank()
+    g.items[0] = item_of(CREATURE, 8u32)
+    g.charges = 0u32
+    g.tick(4294967295u32)
+    assert g.charges == well_cap(g)
+    assert g.basket == BASKET_CAP
+}
+
+test "an order pays and is replaced" {
+    let g = blank()
+    g.orders[1] = 18u32
+    assert g.deliver(1) == 0u32
+    g.items[5] = 18u32
+    assert g.deliver(1) == 1u32
+    assert g.coins == order_coins(2u32)
+    assert g.items[5] == 0u32
+}
+
+test "random play keeps the rules and saves round trip" (seed: u64) {
+    let g = Game.start(seed.to_u32() + 11u32)
+    let r = seed + 99
+    for step in 0..1500 {
+        r = next_rng(r)
+        let a = (r >> 8) % 82
+        let b = (r >> 24) % 82
+        match (r >> 40) % 16 {
+            0 => { let _ = g.tap_well() }
+            1 => { let _ = g.tap_basket() }
+            2 => { let _ = g.use_orb(a) }
+            3 => { let _ = g.deliver(a % 4) }
+            4 => { let _ = g.upgrade(a % 4) }
+            5 => { let _ = g.skip_order(a % 4) }
+            6 => { let _ = g.next_island() }
+            7 => { g.tick((r >> 44).to_u32()) }
+            8 => { let _ = g.sow(a % 7) }
+            9 => { let _ = g.hint() }
+            10 => { let _ = g.refill() }
+            11 => { let _ = g.claim_day((step / 20 + 1).to_u32()) }
+            _ => { let _ = g.shift(a, b) }
+        }
+        g.event_len = 0
+        for i in 0..CELLS { assert g.items[i] == 0u32 || valid_item(g.items[i]) }
+        assert g.basket <= BASKET_CAP
+        if step % 100 == 0 {
+            let words = [0u32; 208]
+            let again = [0u32; 208]
+            assert g.write(mut words)
+            let .Some(h) = Game.read(words) else { assert false; return }
+            assert h.write(mut again)
+            for i in 0..208 { assert words[i] == again[i] }
+        }
+    }
+}
+
+test "damaged saves are refused" {
+    let words = [0u32; 208]
+    assert Game.start(1u32).write(mut words)
+    words[40] = 9u32
+    assert Game.read(words) is .None
+    assert Game.read(words[0..50]) is .None
+}
+
+test "dropping onto a distant match counts the dragged item" {
+    let g = blank()
+    g.items[0] = 17u32; g.items[1] = 17u32; g.items[60] = 17u32
+    assert g.shift(60, 1) == 2u32
+    assert count(g, 17u32) == 0u32
+    assert g.items[1] == 18u32
+    g.items[9] = 18u32
+    assert g.shift(9, 1) == 0u32
+}
+
+test "a hint shows a real merge and only charges for one" {
+    let g = blank()
+    assert g.hint() == 0u32
+    assert g.hint_left == 0u32
+    g.items[0] = 17u32; g.items[1] = 17u32; g.items[60] = 17u32
+    assert g.hint() == 1u32
+    assert g.events[0] == EV_HINT
+    let from = g.events[1].to_u64()
+    let to = g.events[2].to_u64()
+    assert g.hint() == 0u32
+    g.diamonds = 1u32
+    assert g.hint() == 1u32
+    assert g.diamonds == 0u32
+    assert g.shift(from, to) == 2u32
+}
+
+test "seeds steer the wellspring then run out" {
+    let g = blank()
+    g.level = 5u32
+    g.coins = seed_cost(5u32)
+    assert g.sow(5) == 1u32
+    assert g.coins == 0u32
+    for _ in 0..SEED_DRAWS.to_u64() { assert g.tap_well() == 1u32 }
+    assert g.seed_left == 0u32
+    let shrooms: u32 = 0
+    for i in 0..CELLS { if family_of(g.items[i]) == 5u32 { shrooms += 1u32 } }
+    assert shrooms >= 4u32
+}
+
+test "locked families can't be sown" {
+    let g = blank()
+    g.coins = 1000u32
+    assert g.sow(5) == 0u32
+    assert g.coins == 1000u32
+}
+
+test "daily rewards pay once a day and reset after a gap" {
+    let g = blank()
+    for d in 1u32..8u32 { assert g.claim_day(100u32 + d) == 1u32 }
+    assert g.day_streak == 7u32
+    assert g.diamonds == 6u32 + DAILY_WEEK_DIAMONDS
+    assert g.claim_day(107u32) == 0u32
+    assert g.claim_day(110u32) == 1u32
+    assert g.day_streak == 1u32
+}
+
+test "opening orders differ" (seed: u64) {
+    let g = Game.start(seed.to_u32() + 500u32)
+    assert g.orders[0] != g.orders[1] && g.orders[1] != g.orders[2] && g.orders[0] != g.orders[2]
+}

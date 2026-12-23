@@ -1,0 +1,84 @@
+/// Every tunable number. Change values here, then run `pnpm balance`.
+namespace driftlight
+
+pub const MAX_TIER: u32 = 8
+
+// Flow: the bonus timer. It only ever adds.
+pub const FLOW_START_MS: u32 = 8000
+pub const FLOW_STEP_MS: u32 = 400
+pub const FLOW_MIN_MS: u32 = 4000
+pub const FLOW_STEP_PCT: u32 = 15
+pub const FLOW_CAP_PCT: u32 = 250
+pub const CALM_CAP_PCT: u32 = 200
+pub const CALM_MOVES: u32 = 4
+pub const SURGE_EVERY: u32 = 5
+pub const SURGE_CHARGES: u32 = 3
+pub const CASCADE_PCT: u32 = 50
+pub const LUCKY_PCT: u32 = 5
+
+// Wellspring
+pub const WELL_START: u32 = 30
+pub const WELL_CAP: u32 = 30
+pub const WELL_CAP_STEP: u32 = 5
+pub const WELL_REGEN_MS: u32 = 30000
+pub const WELL_REGEN_STEP_MS: u32 = 2300
+pub const TIER2_PCT: u32 = 5
+pub const TIER2_STEP_PCT: u32 = 4
+
+// Creatures fill a basket, also while the player is away.
+pub const CREATURE_WORK_MS: u32 = 90000
+pub const BASKET_CAP: u32 = 20
+
+pub const ORDER_SKIP_MS: u32 = 30000
+pub const UPGRADE_MAX: u32 = 8
+pub const START_CLEAR_RADIUS: u64 = 2
+
+// Two currencies. Coins come from play and buy play. Diamonds are scarce and buy convenience,
+// never anything play can't reach. They are the ones that could be sold one day.
+pub const DIAMONDS_LEVEL: u32 = 2
+pub const DIAMONDS_ISLAND: u32 = 10
+/// First discovery of this tier or higher pays a diamond.
+pub const DIAMOND_TIER: u32 = 4
+pub const HINT_FREE_MS: u32 = 120000
+pub const HINT_DIAMONDS: u32 = 1
+pub const REFILL_DIAMONDS: u32 = 8
+
+// Seeds make the Wellspring favour one family for a while.
+pub const SEED_DRAWS: u32 = 10
+pub const SEED_PCT: u32 = 70
+
+pub const DAILY_COINS: u32 = 25
+pub const DAILY_WEEK_DIAMONDS: u32 = 5
+
+/// How many tier 1 items a tier is worth at three to one.
+pub fn worth(tier: u32) -> u32 {
+    let v: u32 = 1
+    for _ in 1u32..tier { v *= 3u32 }
+    v
+}
+
+pub fn merge_light(tier: u32, group: u32) -> u32 { group << (tier - 1u32) }
+
+/// Grows faster than the cost of merging, so saving orbs pays.
+pub fn orb_light(tier: u32) -> u32 {
+    let v: u32 = 3
+    for _ in 1u32..tier { v *= 4u32 }
+    v
+}
+
+pub fn fog_cost(ring: u64, island: u32) -> u32 {
+    let base: u32 = if ring <= 3 { 90u32 } else { 420u32 }
+    base * (island + 1u32) / 2u32
+}
+
+pub fn seed_cost(level: u32) -> u32 { 20u32 + 15u32 * level }
+pub fn xp_need(level: u32) -> u32 { 40u32 * level * level }
+pub fn order_coins(tier: u32) -> u32 { 4u32 * worth(tier) }
+pub fn order_xp(tier: u32) -> u32 { 5u32 * worth(tier) }
+pub fn upgrade_cost(owned: u32) -> u32 { 40u32 * (owned + 1u32) * (owned + 1u32) }
+pub fn discovery_coins(tier: u32) -> u32 { tier * 5u32 }
+
+/// Player level at which each family starts to appear.
+pub fn unlock_level(family: u32) -> u32 {
+    match family { 1 => 1u32, 2 => 1u32, 3 => 2u32, 4 => 3u32, _ => 5u32 }
+}
