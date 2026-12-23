@@ -1,13 +1,14 @@
 /** Draws the island and plays engine events back as animation. Holds no game rules. */
 import {
+  ACESFilmicToneMapping,
+  AdditiveBlending,
   AmbientLight,
+  CanvasTexture,
   BufferGeometry,
   Color,
   DirectionalLight,
   DynamicDrawUsage,
-  Fog,
   Group,
-  HemisphereLight,
   IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
@@ -18,24 +19,36 @@ import {
   PerspectiveCamera,
   Plane,
   PlaneGeometry,
+  Quaternion,
   Raycaster,
   RingGeometry,
   Scene,
+  Shape,
+  ShapeGeometry,
   Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three'
-import { CELLS, W, type GameEvent, type View } from './engine.ts'
+import { CELLS, FAMILY, W, familyOf, tierOf, type GameEvent, type View } from './engine.ts'
 import { boardCamera, cellPos, frameBoard } from './camera.ts'
-import { brambleGeometry, fogGeometry, islandGeometry, itemGeometry, materialFor, matte } from './models.ts'
+import { brambleGeometry, fogGeometry, itemGeometry, materialFor, matte, softCloud } from './models.ts'
+import { World, lookOf } from './world.ts'
 
 const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches
 const SPARKS = 160
+const MOTES = 90
 interface Tween {
   t: number
   len: number
   step(p: number): void
   done?: () => void
+}
+interface Mote {
+  t: number
+  len: number
+  from: Vector3
+  to: Vector3
+  size: number
 }
 interface Spark {
   life: number
@@ -44,6 +57,31 @@ interface Spark {
 }
 const ease = (p: number) => 1 - (1 - p) ** 3
 const spring = (p: number) => 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2
+
+/** A tile with rounded corners. */
+function tileGeometry() {
+  const h = 0.475
+  const c = 0.13
+  const s = new Shape()
+  s.moveTo(-h + c, -h)
+  s.lineTo(h - c, -h).quadraticCurveTo(h, -h, h, -h + c)
+  s.lineTo(h, h - c).quadraticCurveTo(h, h, h - c, h)
+  s.lineTo(-h + c, h).quadraticCurveTo(-h, h, -h, h - c)
+  s.lineTo(-h, -h + c).quadraticCurveTo(-h, -h, -h + c, -h)
+  return new ShapeGeometry(s, 5).rotateX(-Math.PI / 2)
+}
+function glowTexture() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const fade = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  fade.addColorStop(0, 'rgba(255,255,255,1)')
+  fade.addColorStop(0.35, 'rgba(255,255,255,0.35)')
+  fade.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = fade
+  g.fillRect(0, 0, 64, 64)
+  return new CanvasTexture(c)
+}
 
 export class Board {
   private renderer: WebGLRenderer
@@ -69,44 +107,33 @@ export class Board {
   private ground = new Plane(new Vector3(0, 1, 0), 0)
   private m = new Matrix4()
   private time = 0
+  private world: World
+  private island = 1
+  private glow: InstancedMesh
+  private motes: Mote[] = Array.from({ length: MOTES }, () => ({
+    t: 1,
+    len: 1,
+    from: new Vector3(),
+    to: new Vector3(),
+    size: 0,
+  }))
+  private nextMote = 0
+  private facing = new Quaternion()
+  private waves: Mesh[] = []
+  private kick = 0
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = PCFShadowMap
-    this.scene.background = new Color(0x9fd0d3)
-    this.scene.fog = new Fog(0x9fd0d3, 22, 60)
-    this.scene.add(new AmbientLight(0xffffff, 0.7), new HemisphereLight(0xdff3ff, 0xb59a6a, 1.3))
-    const sun = new DirectionalLight(0xfff0d0, 2.6)
-    sun.position.set(-6, 11, 5)
-    sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
-    Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7 })
-    sun.shadow.normalBias = 0.03
-    this.scene.add(sun)
-    const land = new Mesh(islandGeometry(), matte)
-    land.receiveShadow = true
-    this.scene.add(land)
-
-    this.tiles = new InstancedMesh(
-      new PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2),
-      new MeshStandardMaterial({ roughness: 1 }),
-      CELLS,
-    )
+    this.renderer.toneMapping = ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.02
+    this.scene.add(new AmbientLight(0xffffff, 0.55))
+    this.world = new World(this.scene)
+    this.tiles = new InstancedMesh(tileGeometry(), new MeshStandardMaterial({ roughness: 1 }), CELLS)
     this.tiles.receiveShadow = true
-    const a = new Color(0x9cc46b),
-      b = new Color(0x8fb961)
-    for (let i = 0; i < CELLS; i++) {
-      const p = cellPos(i)
-      this.tiles.setMatrixAt(i, this.m.makeTranslation(p.x, -0.1, p.z))
-      this.tiles.setColorAt(i, ((i % W) + Math.floor(i / W)) % 2 ? a : b)
-    }
-    this.fog = new InstancedMesh(
-      fogGeometry(),
-      new MeshStandardMaterial({ vertexColors: true, roughness: 1, transparent: true, opacity: 0.93 }),
-      CELLS,
-    )
+    this.fog = new InstancedMesh(fogGeometry(), softCloud, CELLS)
     this.fog.instanceMatrix.setUsage(DynamicDrawUsage)
     this.fog.frustumCulled = false
     this.brambles = new InstancedMesh(brambleGeometry(), matte, CELLS)
@@ -119,6 +146,20 @@ export class Board {
     )
     this.sparkMesh.instanceMatrix.setUsage(DynamicDrawUsage)
     this.sparkMesh.frustumCulled = false
+    this.glow = new InstancedMesh(
+      new PlaneGeometry(1, 1),
+      new MeshBasicMaterial({
+        map: glowTexture(),
+        color: 0x9a6418,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        transparent: true,
+      }),
+      CELLS + MOTES,
+    )
+    this.glow.instanceMatrix.setUsage(DynamicDrawUsage)
+    this.glow.frustumCulled = false
+    this.glow.renderOrder = 3
     const ring = (color: number) => {
       const r = new Mesh(
         new RingGeometry(0.4, 0.48, 32).rotateX(-Math.PI / 2),
@@ -131,7 +172,21 @@ export class Board {
     this.cursor.visible = false
     this.hint.add(ring(0xffb02e), ring(0xffb02e))
     this.hint.visible = false
-    this.scene.add(this.brambles, this.tiles, this.fog, this.sparkMesh, this.cursor, this.hint)
+    for (let i = 0; i < 6; i++) {
+      const w = ring(0xfff0b8)
+      w.visible = false
+      this.waves.push(w)
+    }
+    this.scene.add(
+      ...this.waves,
+      this.glow,
+      this.brambles,
+      this.tiles,
+      this.fog,
+      this.sparkMesh,
+      this.cursor,
+      this.hint,
+    )
     addEventListener('resize', () => this.resize())
     this.resize()
   }
@@ -140,10 +195,8 @@ export class Board {
     const w = innerWidth,
       h = innerHeight
     this.renderer.setSize(w, h, false)
-    const d = frameBoard(this.camera, w, h)
-    const fog = this.scene.fog as Fog
-    fog.near = d * 1.05
-    fog.far = d * 2.2
+    frameBoard(this.camera, w, h)
+    this.facing.copy(this.camera.quaternion)
   }
 
   private point(x: number, y: number) {
@@ -202,6 +255,47 @@ export class Board {
       s.vel.set((Math.random() - 0.5) * 3.4, 2 + Math.random() * 2.6, (Math.random() - 0.5) * 3.4)
     }
   }
+  /** A flash and a widening ring where a merge lands. */
+  private shock(cell: number, group: number) {
+    if (STILL) return
+    const wave = this.waves.shift()!
+    this.waves.push(wave)
+    wave.visible = true
+    wave.position.copy(cellPos(cell)).setY(0.04)
+    const size = 1.6 + group * 0.35
+    this.tween(
+      0.5,
+      0,
+      p => {
+        wave.scale.setScalar(0.5 + ease(p) * size)
+        ;(wave.material as MeshBasicMaterial).opacity = 1 - p
+      },
+      () => (wave.visible = false),
+    )
+    this.kick = Math.min(1, this.kick + group * 0.07)
+  }
+  /** Light leaves a merge and flies to the fog it burns. */
+  private stream(from: number, to: number, n: number, delay: number) {
+    if (STILL) return
+    for (let i = 0; i < n; i++) {
+      const m = this.motes[this.nextMote++ % MOTES]!
+      m.t = -delay - i * 0.05
+      m.len = 0.5 + Math.random() * 0.2
+      m.from.copy(cellPos(from)).setY(0.4)
+      m.to.copy(cellPos(to)).add(new Vector3((Math.random() - 0.5) * 0.5, 0.15, (Math.random() - 0.5) * 0.5))
+      m.size = 0.45 + Math.random() * 0.3
+    }
+  }
+  private nearestFog(cell: number) {
+    const here = cellPos(cell)
+    let best = -1
+    let near = Infinity
+    for (let i = 0; i < CELLS; i++) {
+      const d = this.fogScale[i]! > 0 ? cellPos(i).distanceToSquared(here) : Infinity
+      if (d < near) [best, near] = [i, d]
+    }
+    return best
+  }
   private make(item: number, at: Vector3) {
     const mesh = new Mesh<BufferGeometry>(itemGeometry(item), materialFor(item))
     mesh.castShadow = true
@@ -231,7 +325,13 @@ export class Board {
   /** Plays events in order. Each merge in a cascade waits for the one before it. */
   play(events: readonly GameEvent[]) {
     let delay = 0
+    let source = -1
     for (const e of events) {
+      if (e.kind === 'light') {
+        source = e.cell
+        const to = this.nearestFog(e.cell)
+        if (to >= 0) this.stream(e.cell, to, Math.min(9, 2 + Math.floor(Math.sqrt(e.amount))), delay)
+      }
       if (e.kind === 'moved') {
         const a = this.items[e.from] ?? null,
           b = this.items[e.to] ?? null
@@ -274,7 +374,10 @@ export class Board {
           0.01,
           at,
           () => {},
-          () => this.burst(e.cell, 8 + e.group * 3),
+          () => {
+            this.burst(e.cell, 8 + e.group * 3)
+            this.shock(e.cell, e.group)
+          },
         )
         delay += 0.28
       } else if (e.kind === 'spawned') {
@@ -285,10 +388,11 @@ export class Board {
         this.burst(e.cell, 10)
       } else if (e.kind === 'cleared') {
         const start = this.fogScale[e.cell]!
+        if (source >= 0) this.stream(source, e.cell, 3, delay)
         this.fogScale[e.cell] = -start
         this.tween(
-          0.5,
-          delay,
+          0.6,
+          delay + 0.35,
           p => {
             this.fogScale[e.cell] = -start * (1 - p)
           },
@@ -308,6 +412,20 @@ export class Board {
   /** Makes the picture match the engine exactly, whatever the animations did. */
   sync(view: View) {
     const { items, fog } = view
+    if (view.island !== this.island || !this.tiles.instanceColor) {
+      this.island = view.island
+      this.world.show(view.island)
+      const [a, b] = lookOf(view.island).tiles
+      const ca = new Color(a)
+      const cb = new Color(b)
+      for (let i = 0; i < CELLS; i++) {
+        const p = cellPos(i)
+        this.tiles.setMatrixAt(i, this.m.makeTranslation(p.x, -0.1, p.z))
+        this.tiles.setColorAt(i, ((i % W) + Math.floor(i / W)) % 2 ? ca : cb)
+      }
+      this.tiles.instanceColor!.needsUpdate = true
+      this.tiles.computeBoundingSphere()
+    }
     this.thorns.set(view.thorns)
     this.ripen(view)
     for (let i = 0; i < CELLS; i++) {
@@ -324,6 +442,27 @@ export class Board {
     }
   }
 
+  /** Idle life: mosslings breathe, look about and hop; blooms sway; orbs float. */
+  private liven(mesh: Mesh, cell: number, item: number) {
+    if (STILL) return
+    const t = this.time + cell * 1.37
+    const kind = familyOf(item)
+    const called = this.ripe[cell] || (this.lure > 0 && item === this.lure)
+    const resting = this.fogScale[cell]! > 0
+    const small = mesh.scale.x < 0.98
+    mesh.rotation.z = called ? Math.sin(this.time * 7 + cell) * 0.14 : 0
+    if (resting || small) return
+    if (kind === FAMILY.creature && tierOf(item) > 1) {
+      const beat = t % 5
+      const jump = beat < 0.45 ? Math.sin((beat / 0.45) * Math.PI) : 0
+      const breath = Math.sin(t * 2.6) * 0.025
+      mesh.scale.set(1 - breath - jump * 0.06, 1 + breath + jump * 0.12, 1 - breath - jump * 0.06)
+      mesh.rotation.y = 0.25 + Math.sin(t * 0.6) * 0.55
+      mesh.rotation.z += jump ? Math.sin(beat * 14) * 0.05 : 0
+    } else if (kind === FAMILY.flower || kind === FAMILY.shroom) mesh.rotation.z += Math.sin(t * 1.4) * 0.035
+    else if (kind === FAMILY.orb) mesh.rotation.y = t * 0.5
+  }
+
   frame(dt: number, held: number) {
     this.time += dt
     const live = this.tweens
@@ -334,19 +473,44 @@ export class Board {
       if (w.t >= w.len) w.done?.()
       else this.tweens.push(w)
     }
+    this.world.frame(STILL ? 0 : this.time, STILL ? 0 : dt)
+    const none = new Vector3()
+    const size = new Vector3()
+    const spot = new Vector3()
+    const turn = new Quaternion()
+    const up = new Vector3(0, 1, 0)
     for (let i = 0; i < CELLS; i++) {
-      const p = cellPos(i),
-        s = Math.abs(this.fogScale[i]!)
-      this.m.makeScale(s, s, s).setPosition(p.x, -0.08 + (STILL ? 0 : Math.sin(this.time + i) * 0.025), p.z)
-      this.fog.setMatrixAt(i, this.m)
+      const p = cellPos(i)
+      const s = Math.abs(this.fogScale[i]!)
+      const drift = STILL ? 0 : Math.sin(this.time * 0.8 + i * 1.7) * 0.05
+      turn.setFromAxisAngle(up, i * 2.4)
+      this.fog.setMatrixAt(i, this.m.compose(spot.set(p.x + drift, -0.08, p.z), turn, size.setScalar(s * (1 + drift))))
       const b = this.thorns[i] ? 0.75 + this.thorns[i]! * 0.2 : 0
       this.brambles.setMatrixAt(i, this.m.makeScale(b, b, b).setPosition(p.x, -0.08, p.z))
       const mesh = this.items[i]
-      if (mesh && i !== held && !STILL) {
-        const hop = this.ripe[i] || (this.lure && this.shown[i] === this.lure)
-        mesh.rotation.z = hop ? Math.sin(this.time * 6 + i) * 0.13 : 0
+      const item = this.shown[i]!
+      const kind = familyOf(item)
+      let halo = 0
+      if (mesh) {
+        mesh.material = materialFor(item, this.fogScale[i]! > 0)
+        if (i !== held) this.liven(mesh, i, item)
+        if (this.fogScale[i]! > 0) halo = 0
+        else if (kind === FAMILY.orb) halo = 0.75 + tierOf(item) * 0.12 + Math.sin(this.time * 2 + i) * 0.06
+        else if (this.ripe[i]) halo = 1.25 + Math.sin(this.time * 4) * 0.15
+        else if (tierOf(item) >= 7) halo = 0.9
+        halo *= Math.min(1, mesh.scale.x)
+        spot.copy(mesh.position).y += 0.42
       }
+      this.glow.setMatrixAt(i, this.m.compose(halo ? spot : none, this.facing, size.setScalar(halo)))
     }
+    for (const [i, m] of this.motes.entries()) {
+      m.t += dt
+      const k = Math.min(1, m.t / m.len)
+      const flying = m.t > 0 && k < 1
+      spot.lerpVectors(m.from, m.to, k * k).y += Math.sin(Math.max(0, k) * Math.PI) * 1.3
+      this.glow.setMatrixAt(CELLS + i, this.m.compose(spot, this.facing, size.setScalar(flying ? m.size : 0)))
+    }
+    this.glow.instanceMatrix.needsUpdate = true
     this.fog.instanceMatrix.needsUpdate = true
     this.brambles.instanceMatrix.needsUpdate = true
     for (const [i, s] of this.sparks.entries()) {
@@ -367,7 +531,12 @@ export class Board {
       const mesh = this.items[held]
       if (mesh) mesh.rotation.y += dt * 1.5
     }
+    // A big merge nudges the camera.
+    this.kick = Math.max(0, this.kick - dt * 3.2)
+    const y = this.camera.position.y
+    this.camera.position.y = y - this.kick * this.kick * 0.35 * Math.sin(this.time * 32)
     this.renderer.render(this.scene, this.camera)
+    this.camera.position.y = y
   }
 
   /** Small pictures of items for the order cards and the recipe book. */

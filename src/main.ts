@@ -13,8 +13,10 @@ import {
   type GameEvent,
   type View,
 } from './engine.ts'
+import '@fontsource-variable/baloo-2'
 import { COACH } from './coach.ts'
 import { FAMILIES, FAMILY_NAMES, FAMILY_NOTES, goalText, islandName, itemName, itemOf, tiersOf } from './items.ts'
+import { placeIcons } from './icons.ts'
 import { clearSave, readSave, writeSave } from './save.ts'
 import { Board } from './scene.ts'
 import { chime, fanfare, sound } from './sound.ts'
@@ -49,6 +51,7 @@ function run(game: Game, firstStep: number) {
   let coach = firstStep
   let erased = false
   board.sync(view)
+  placeIcons()
   const everything = FAMILIES.flatMap(tiersOf)
   const pictures = board.portraits(everything)
   const picture = (item: number) => `<img src="${pictures.get(item) ?? ''}" alt="" draggable="false">`
@@ -308,6 +311,7 @@ function run(game: Game, firstStep: number) {
     text('goals-count', `${view.goals.filter(g => g.need && g.have >= g.need).length}/3`)
     text('fog-left', view.fogTiles ? `${islandName(view.island)}: ${view.fogTiles} foggy` : 'Island clear. Set sail')
     $('flow').hidden = view.streak < 1
+    document.body.style.setProperty('--heat', String(Math.min(1, Math.max(0, view.streak - 1) / 8)))
     if (view.streak) {
       text('flow-text', `Flow ${view.streak} · ×${(view.percent / 100).toFixed(1)}`)
       fill('flow-bar', view.flowLeft / view.flowWindow)

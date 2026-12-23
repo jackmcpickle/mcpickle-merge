@@ -405,7 +405,7 @@ export class View {
 }
 
 /** Mirrors upgrade_cost in engine/balance.blood. */
-export const RIPE_MS = 60_000
+const RIPE_MS = 60_000
 export const REFILL_DIAMONDS = 15
 export const HINT_DIAMONDS = 2
 export const UNLOCK_LEVEL = [0, 1, 1, 2, 3, 5, 1] as const
