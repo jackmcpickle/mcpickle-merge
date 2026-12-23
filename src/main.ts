@@ -698,7 +698,8 @@ function run(game: Game, firstStep: number) {
     view = game.view()
     board.ripen(view)
     draw()
-    board.frame(Math.min(0.1, (now - prev) / 1000), dragging ? held : lifted)
+    // The first frame can carry a time from before `prev` was set.
+    board.frame(Math.max(0, Math.min(0.1, (now - prev) / 1000)), dragging ? held : lifted)
     prev = now
     sinceSave += ms
     if (sinceSave > 10_000) {

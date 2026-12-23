@@ -589,7 +589,9 @@ export class Board {
     const y = this.camera.position.y
     this.camera.position.y = y - this.kick * this.kick * 0.35 * Math.sin(this.time * 32)
     this.renderer.render(this.scene, this.camera)
+    // Taps are measured against the steady camera, not the shaken one.
     this.camera.position.y = y
+    this.camera.updateMatrixWorld()
   }
 
   /** Small pictures of items for the order cards and the recipe book. */
