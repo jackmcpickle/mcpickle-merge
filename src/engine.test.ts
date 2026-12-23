@@ -55,8 +55,8 @@ describe('prices the UI shows match what the engine charges', () => {
     expect(game.refill()).toBe(1)
     expect(game.view().diamonds).toBe(0)
   })
-  it.each(Object.values(FAMILY))('family %i unlocks on time', family => {
-    const level = UNLOCK_LEVEL[family]
+  it.each(Object.values(FAMILY).filter(f => f < FAMILY.chest))('family %i unlocks on time', family => {
+    const level = UNLOCK_LEVEL[family] ?? 1
     expect(edited({ 4: level, 6: 9999 }).sow(family)).toBe(1)
     if (level > 1) expect(edited({ 4: level - 1, 6: 9999 }).sow(family)).toBe(0)
   })

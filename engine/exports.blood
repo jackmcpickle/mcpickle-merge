@@ -34,6 +34,11 @@ pub fn dl_act(handle: u64, op: u32, a: u32, b: u32) -> u32 {
         12 => g.hint()
         13 => g.refill()
         14 => g.claim_day(a)
+        15 => g.harvest(x)
+        16 => g.open_chest(x)
+        17 => g.store(x)
+        18 => g.unpack(x, b.to_u64())
+        19 => g.orb_reach(x)
         _ => 0u32
     }
     std.hot.box_put<Game>(handle, move g)
