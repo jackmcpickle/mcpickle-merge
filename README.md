@@ -3,6 +3,9 @@
 A browser merge game. The rules are written in [Blood](https://blood-lang.org) and compiled to
 WebAssembly. TypeScript and Three.js draw the island.
 
+**Play it:** https://jackmcpickle.github.io/mcpickle-merge/ (each merge to `main` publishes once its checks
+pass; saves stay in your browser)
+
 ## Set up
 
 ```sh
