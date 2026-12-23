@@ -17,31 +17,35 @@ pub const CASCADE_PCT: u32 = 50
 pub const LUCKY_PCT: u32 = 5
 
 // Wellspring
-pub const WELL_START: u32 = 30
-pub const WELL_CAP: u32 = 30
+pub const WELL_START: u32 = 40
+pub const WELL_CAP: u32 = 40
 pub const WELL_CAP_STEP: u32 = 5
-pub const WELL_REGEN_MS: u32 = 30000
-pub const WELL_REGEN_STEP_MS: u32 = 2300
+pub const WELL_REGEN_MS: u32 = 8000
+pub const WELL_REGEN_STEP_MS: u32 = 600
 pub const TIER2_PCT: u32 = 5
 pub const TIER2_STEP_PCT: u32 = 4
+pub const TIER2_LEVEL_PCT: u32 = 4
+/// One lucky find in this many is a tier better still.
+pub const TIER3_ONE_IN: u32 = 4
 
 // Creatures fill a basket, also while the player is away.
-pub const CREATURE_WORK_MS: u32 = 90000
+pub const CREATURE_WORK_MS: u32 = 120000
+/// Past this many, more mosslings stop helping. Without it the basket replaces the Wellspring.
+pub const CREATURE_EFFORT_MAX: u64 = 4
 pub const BASKET_CAP: u32 = 20
 
 pub const ORDER_SKIP_MS: u32 = 30000
 pub const UPGRADE_MAX: u32 = 8
-pub const START_CLEAR_RADIUS: u64 = 2
 
 // Two currencies. Coins come from play and buy play. Diamonds are scarce and buy convenience,
 // never anything play can't reach. They are the ones that could be sold one day.
 pub const DIAMONDS_LEVEL: u32 = 2
-pub const DIAMONDS_ISLAND: u32 = 10
+pub const DIAMONDS_ISLAND: u32 = 5
 /// First discovery of this tier or higher pays a diamond.
 pub const DIAMOND_TIER: u32 = 4
 pub const HINT_FREE_MS: u32 = 120000
-pub const HINT_DIAMONDS: u32 = 1
-pub const REFILL_DIAMONDS: u32 = 8
+pub const HINT_DIAMONDS: u32 = 2
+pub const REFILL_DIAMONDS: u32 = 15
 
 // Seeds make the Wellspring favour one family for a while.
 pub const SEED_DRAWS: u32 = 10
@@ -66,17 +70,67 @@ pub fn orb_light(tier: u32) -> u32 {
     v
 }
 
-pub fn fog_cost(ring: u64, island: u32) -> u32 {
-    let base: u32 = if ring <= 3 { 90u32 } else { 420u32 }
-    base * (island + 1u32) / 2u32
+// Islands. The budget is the light needed to clear one, shared out by depth.
+pub const FOG_BUDGET: u32 = 900
+pub const FOG_BUDGET_STEP: u32 = 350
+pub const ISLANDS: u32 = 50
+pub const FOG_ITEM_PCT: u32 = 55
+pub const START_ITEMS: u32 = 6
+
+pub fn fog_budget(island: u32) -> u32 { FOG_BUDGET + FOG_BUDGET_STEP * (island - 1u32) }
+/// Deep fog is much thicker than the edge.
+pub fn fog_weight(depth: u32) -> u32 { depth * (depth + 1u32) / 2u32 }
+
+// Brambles block a tile until merges beside them wear them down.
+pub const BRAMBLE_COINS: u32 = 8
+pub const BRAMBLE_CHEST_PCT: u32 = 30
+pub fn bramble_count(island: u32) -> u32 {
+    if island < 2u32 { 0u32 } else if island > 8u32 { 14u32 } else { island + 4u32 }
 }
+pub fn bramble_hits(island: u32) -> u32 { if island < 5u32 { 1u32 } else { 2u32 } }
+
+// Stars. One for finishing, one for few Wellspring taps, one for a long streak.
+pub const STAR_STREAK: u32 = 6
+pub fn star_taps(island: u32) -> u32 { 100u32 + 20u32 * (island - 1u32) }
+/// Every star adds this much light to merges, for good.
+pub const STAR_LIGHT_PCT: u32 = 1
+
+// Mature blooms ripen and can be picked for an orb.
+pub const RIPE_TIER: u32 = 4
+pub const RIPE_MS: u32 = 60000
+
+pub const SATCHEL_START: u32 = 2
+pub const CHEST_TIERS: u32 = 4
+
+// Mosslings on a finished island retire to the sanctuary. They improve what the basket brings,
+// never how much.
+pub const SANCTUARY_SHARE: u32 = 4
+pub const SANCTUARY_MAX_PCT: u32 = 40
+
+// Daily goals
+pub const GOAL_DIAMONDS: u32 = 1
+pub fn goal_coins(level: u32) -> u32 { 40u32 + 20u32 * level }
+
+// Weekly festival: merges earn points towards eight gifts.
+pub const FESTIVAL_GIFTS: u32 = 8
+pub fn festival_need(gift: u32) -> u32 { 60u32 * (gift + 1u32) * (gift + 2u32) / 2u32 }
+pub fn festival_coins(gift: u32) -> u32 { 60u32 * (gift + 1u32) }
 
 pub fn seed_cost(level: u32) -> u32 { 20u32 + 15u32 * level }
 pub fn xp_need(level: u32) -> u32 { 40u32 * level * level }
-pub fn order_coins(tier: u32) -> u32 { 4u32 * worth(tier) }
+pub fn order_coins(tier: u32) -> u32 { 3u32 * worth(tier) }
 pub fn order_xp(tier: u32) -> u32 { 5u32 * worth(tier) }
-pub fn upgrade_cost(owned: u32) -> u32 { 40u32 * (owned + 1u32) * (owned + 1u32) }
+pub fn upgrade_cost(owned: u32) -> u32 { 60u32 * (owned + 1u32) * (owned + 1u32) }
 pub fn discovery_coins(tier: u32) -> u32 { tier * 5u32 }
+
+/// One quick order, one steady and one worth saving for. The last also brings a chest.
+pub fn order_tier(slot: u64, level: u32, luck: u32) -> u32 {
+    match slot {
+        0 => 2u32 + luck % 2u32
+        1 => 3u32 + (if level >= 6u32 { luck % 2u32 } else { 0u32 })
+        _ => if level >= 12u32 { 6u32 } else if level >= 6u32 { 5u32 } else { 4u32 }
+    }
+}
 
 /// Player level at which each family starts to appear.
 pub fn unlock_level(family: u32) -> u32 {

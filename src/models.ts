@@ -310,12 +310,38 @@ function shroom(t: number, k: Kit) {
   return k
 }
 
+function chest(t: number, k: Kit) {
+  const wood = [0xa9713f, 0x8f5a34, 0x5d7386, 0x7d4a7c][t - 1]!
+  const trim = [0x6b4a30, 0xc98a3a, 0xd9e2e6, GOLD][t - 1]!
+  const w = 0.5 + t * 0.05
+  k.box(wood, [w, 0.26, 0.38], { at: [0, 0.13, 0] })
+  k.add(new CylinderGeometry(0.19, 0.19, w, 10, 1, false, 0, Math.PI), wood, {
+    at: [0, 0.26, 0],
+    turn: [0, 0, Math.PI / 2],
+  })
+  for (const x of [-0.36, 0.36]) k.box(trim, [0.06, 0.3, 0.41], { at: [x * w * 1.05, 0.15, 0] })
+  k.box(trim, [w + 0.02, 0.04, 0.41], { at: [0, 0.26, 0] }).box(GOLD, [0.1, 0.12, 0.04], { at: [0, 0.24, 0.21] })
+  if (t >= 3) k.ball(t === 4 ? 0xf2789f : 0x6cc7e8, { at: [0, 0.47, 0], size: 0.06 })
+  return k
+}
+
+export function brambleGeometry(): BufferGeometry {
+  const k = new Kit()
+  around(6, 0.22, (x, z, a, i) => {
+    k.ring(i % 2 ? 0x6b5a3e : 0x57683c, 0.2, 0.035, { at: [x, 0.13, z], turn: [a, a * 1.7, 0.4] })
+    k.cone(0x8d7a55, 0.12, 0.03, { at: [x * 1.4, 0.24 + (i % 3) * 0.05, z * 1.4], turn: [z * 2, 0, -x * 2] })
+  })
+  k.ball(DARK_LEAF, { at: [0, 0.12, 0], size: [0.3, 0.16, 0.3] })
+  return k.build()
+}
+
 const BUILD: Record<number, (t: number, k: Kit) => Kit> = {
   [FAMILY.flower]: bloom,
   [FAMILY.orb]: orb,
   [FAMILY.creature]: creature,
   [FAMILY.stone]: stone,
   [FAMILY.shroom]: shroom,
+  [FAMILY.chest]: chest,
 }
 const cache = new Map<number, BufferGeometry>()
 export function itemGeometry(item: number): BufferGeometry {

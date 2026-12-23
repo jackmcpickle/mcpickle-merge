@@ -1,12 +1,14 @@
 /** Typed wrapper over the Blood engine. Offsets mirror engine/save.blood. */
 export const W = 9
 export const CELLS = 81
-export const SAVE_WORDS = 208
-const EVENT_WORDS = 256
+export const SAVE_WORDS = 410
+const EVENT_WORDS = 512
 
-export const FAMILY = { flower: 1, orb: 2, creature: 3, stone: 4, shroom: 5 } as const
+export const FAMILY = { flower: 1, orb: 2, creature: 3, stone: 4, shroom: 5, chest: 6 } as const
 export const familyOf = (item: number) => item >> 4
 export const tierOf = (item: number) => item & 15
+/** Chests stop early. */
+export const topTier = (item: number) => (familyOf(item) === FAMILY.chest ? 4 : 8)
 
 const OP = {
   move: 1,
@@ -23,6 +25,10 @@ const OP = {
   hint: 12,
   refill: 13,
   day: 14,
+  harvest: 15,
+  open: 16,
+  store: 17,
+  unpack: 18,
 } as const
 
 export type GameEvent =
@@ -36,11 +42,18 @@ export type GameEvent =
   | { kind: 'order'; slot: number; coins: number; xp: number }
   | { kind: 'level'; level: number }
   | { kind: 'found'; item: number; coins: number }
-  | { kind: 'island'; island: number }
+  | { kind: 'island'; island: number; stars: number; taps: number }
   | { kind: 'moved'; from: number; to: number }
   | { kind: 'hint'; from: number; to: number; group: number }
   | { kind: 'diamonds'; amount: number }
   | { kind: 'daily'; streak: number; coins: number; diamonds: number }
+  | { kind: 'bramble'; cell: number; left: number }
+  | { kind: 'harvest'; cell: number; into: number }
+  | { kind: 'goal'; slot: number; coins: number; diamonds: number }
+  | { kind: 'festival'; gift: number; coins: number; diamonds: number }
+  | { kind: 'gift'; chests: number }
+  | { kind: 'opened'; cell: number; tier: number; coins: number }
+  | { kind: 'stored'; cell: number; slot: number; item: number }
 
 function decode(k: number, a: number, b: number, c: number): GameEvent {
   switch (k) {
@@ -65,7 +78,7 @@ function decode(k: number, a: number, b: number, c: number): GameEvent {
     case 10:
       return { kind: 'found', item: a, coins: b }
     case 11:
-      return { kind: 'island', island: a }
+      return { kind: 'island', island: a, stars: b, taps: c }
     case 12:
       return { kind: 'moved', from: a, to: b }
     case 13:
@@ -74,6 +87,20 @@ function decode(k: number, a: number, b: number, c: number): GameEvent {
       return { kind: 'diamonds', amount: a }
     case 15:
       return { kind: 'daily', streak: a, coins: b, diamonds: c }
+    case 16:
+      return { kind: 'bramble', cell: a, left: b }
+    case 17:
+      return { kind: 'harvest', cell: a, into: b }
+    case 18:
+      return { kind: 'goal', slot: a, coins: b, diamonds: c }
+    case 19:
+      return { kind: 'festival', gift: a, coins: b, diamonds: c }
+    case 20:
+      return { kind: 'gift', chests: a }
+    case 21:
+      return { kind: 'opened', cell: a, tier: b, coins: c }
+    case 22:
+      return { kind: 'stored', cell: a, slot: b, item: c }
     default:
       throw new Error(`Unknown engine event ${k}`)
   }
@@ -199,6 +226,18 @@ export class Game {
   claimDay(day: number) {
     return this.engine.act(this.h, OP.day, day)
   }
+  harvest(at: number) {
+    return this.engine.act(this.h, OP.harvest, at)
+  }
+  openChest(at: number) {
+    return this.engine.act(this.h, OP.open, at)
+  }
+  store(at: number) {
+    return this.engine.act(this.h, OP.store, at)
+  }
+  unpack(at: number) {
+    return this.engine.act(this.h, OP.unpack, at)
+  }
   tick(ms: number) {
     this.engine.tick(this.h, ms)
   }
@@ -288,11 +327,66 @@ export class View {
   get dayStreak() {
     return this.at(205)
   }
+  get gifts() {
+    return this.at(208)
+  }
+  get sanctuary() {
+    return this.at(209)
+  }
+  get stars() {
+    return this.at(210)
+  }
+  get taps() {
+    return this.at(211)
+  }
+  get islandStreak() {
+    return this.at(212)
+  }
+  get festivalPoints() {
+    return this.at(214)
+  }
+  get festivalGifts() {
+    return this.at(215)
+  }
+  get lastStars() {
+    return this.at(217)
+  }
+  get starTaps() {
+    return this.at(218)
+  }
+  get festivalNeed() {
+    return this.at(219)
+  }
+  get satchelSlots() {
+    return this.at(238)
+  }
+  get layout() {
+    return this.at(239)
+  }
+  get satchel() {
+    return this.words.subarray(220, 226)
+  }
+  get goals() {
+    return [226, 229, 232].map(i => ({ kind: this.at(i), need: this.at(i + 1), have: this.at(i + 2) }))
+  }
+  get thorns() {
+    return this.words.subarray(240, 240 + CELLS)
+  }
+  get ripe() {
+    return this.words.subarray(321, 321 + CELLS)
+  }
+  /** Whether an item could be put on this tile. */
+  open(cell: number) {
+    return !this.items[cell] && !this.fog[cell] && !this.thorns[cell]
+  }
+  isRipe(cell: number) {
+    return this.ripe[cell] === RIPE_MS && !this.fog[cell]
+  }
   get orders() {
     return this.words.subarray(17, 20)
   }
   get upgrades() {
-    return this.words.subarray(20, 23)
+    return [this.at(20), this.at(21), this.at(22), this.at(216)]
   }
   get items() {
     return this.words.subarray(38, 38 + CELLS)
@@ -301,7 +395,7 @@ export class View {
     return this.words.subarray(119, 119 + CELLS)
   }
   found(item: number) {
-    return ((this.at(23 + familyOf(item)) >> (tierOf(item) - 1)) & 1) === 1
+    return ((this.at(23 + (familyOf(item) % 6)) >> (tierOf(item) - 1)) & 1) === 1
   }
   get fogTiles() {
     let n = 0
@@ -311,6 +405,8 @@ export class View {
 }
 
 /** Mirrors upgrade_cost in engine/balance.blood. */
-export const REFILL_DIAMONDS = 8
-export const UNLOCK_LEVEL = [0, 1, 1, 2, 3, 5] as const
-export const upgradeCost = (owned: number) => 40 * (owned + 1) ** 2
+export const RIPE_MS = 60_000
+export const REFILL_DIAMONDS = 15
+export const HINT_DIAMONDS = 2
+export const UNLOCK_LEVEL = [0, 1, 1, 2, 3, 5, 1] as const
+export const upgradeCost = (owned: number) => 60 * (owned + 1) ** 2

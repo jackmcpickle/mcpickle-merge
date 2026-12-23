@@ -27,7 +27,7 @@ import {
 } from 'three'
 import { CELLS, W, type GameEvent, type View } from './engine.ts'
 import { boardCamera, cellPos, frameBoard } from './camera.ts'
-import { fogGeometry, islandGeometry, itemGeometry, materialFor, matte } from './models.ts'
+import { brambleGeometry, fogGeometry, islandGeometry, itemGeometry, materialFor, matte } from './models.ts'
 
 const STILL = matchMedia('(prefers-reduced-motion: reduce)').matches
 const SPARKS = 160
@@ -54,6 +54,10 @@ export class Board {
   private fogScale = new Float32Array(CELLS)
   private fog: InstancedMesh
   private tiles: InstancedMesh
+  private brambles: InstancedMesh
+  private thorns = new Uint32Array(CELLS)
+  private ripe = new Uint8Array(CELLS)
+  private lure = 0
   private sparkMesh: InstancedMesh
   private sparks: Spark[] = Array.from({ length: SPARKS }, () => ({ life: 0, pos: new Vector3(), vel: new Vector3() }))
   private nextSpark = 0
@@ -105,6 +109,9 @@ export class Board {
     )
     this.fog.instanceMatrix.setUsage(DynamicDrawUsage)
     this.fog.frustumCulled = false
+    this.brambles = new InstancedMesh(brambleGeometry(), matte, CELLS)
+    this.brambles.castShadow = true
+    this.brambles.frustumCulled = false
     this.sparkMesh = new InstancedMesh(
       new IcosahedronGeometry(0.06),
       new MeshBasicMaterial({ color: 0xffe28a }),
@@ -124,7 +131,7 @@ export class Board {
     this.cursor.visible = false
     this.hint.add(ring(0xffb02e), ring(0xffb02e))
     this.hint.visible = false
-    this.scene.add(this.tiles, this.fog, this.sparkMesh, this.cursor, this.hint)
+    this.scene.add(this.brambles, this.tiles, this.fog, this.sparkMesh, this.cursor, this.hint)
     addEventListener('resize', () => this.resize())
     this.resize()
   }
@@ -154,6 +161,10 @@ export class Board {
   screen(cell: number) {
     const p = cellPos(cell).setY(0.7).project(this.camera)
     return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight }
+  }
+  /** Items of this kind hop while the player holds one. Zero for none. */
+  attract(item: number) {
+    this.lure = item
   }
   drag(cell: number, x: number, y: number) {
     const mesh = this.items[cell],
@@ -267,7 +278,11 @@ export class Board {
         )
         delay += 0.28
       } else if (e.kind === 'spawned') {
-        this.put(e.cell, e.item, delay, e.source <= 2 ? new Vector3(0, 0, 5.4) : undefined)
+        this.put(e.cell, e.item, delay, e.source <= 2 || e.source === 7 ? new Vector3(0, 0, 5.4) : undefined)
+      } else if (e.kind === 'harvest' || e.kind === 'opened') {
+        this.burst(e.cell, 18)
+      } else if (e.kind === 'bramble') {
+        this.burst(e.cell, 10)
       } else if (e.kind === 'cleared') {
         const start = this.fogScale[e.cell]!
         this.fogScale[e.cell] = -start
@@ -286,9 +301,15 @@ export class Board {
     }
   }
 
+  ripen(view: View) {
+    for (let i = 0; i < CELLS; i++) this.ripe[i] = view.isRipe(i) ? 1 : 0
+  }
+
   /** Makes the picture match the engine exactly, whatever the animations did. */
   sync(view: View) {
     const { items, fog } = view
+    this.thorns.set(view.thorns)
+    this.ripen(view)
     for (let i = 0; i < CELLS; i++) {
       const item = items[i]!
       if (item !== this.shown[i]) {
@@ -318,8 +339,16 @@ export class Board {
         s = Math.abs(this.fogScale[i]!)
       this.m.makeScale(s, s, s).setPosition(p.x, -0.08 + (STILL ? 0 : Math.sin(this.time + i) * 0.025), p.z)
       this.fog.setMatrixAt(i, this.m)
+      const b = this.thorns[i] ? 0.75 + this.thorns[i]! * 0.2 : 0
+      this.brambles.setMatrixAt(i, this.m.makeScale(b, b, b).setPosition(p.x, -0.08, p.z))
+      const mesh = this.items[i]
+      if (mesh && i !== held && !STILL) {
+        const hop = this.ripe[i] || (this.lure && this.shown[i] === this.lure)
+        mesh.rotation.z = hop ? Math.sin(this.time * 6 + i) * 0.13 : 0
+      }
     }
     this.fog.instanceMatrix.needsUpdate = true
+    this.brambles.instanceMatrix.needsUpdate = true
     for (const [i, s] of this.sparks.entries()) {
       s.life -= dt
       const k = Math.max(0, s.life)
